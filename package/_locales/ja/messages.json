@@ -722,5 +722,23 @@
   },
   "switchToExistingTabDescription": {
     "message": "有効にすると、ポップアップからブックマークやブラウザ履歴を修飾キーなしで開く際、同じ URL のタブがすでに開いていれば新規遷移せずそのタブへ移動します（Cmd/Ctrl/Alt+Enter や Shift+Enter では常に新しいタブで開きます）。"
+  },
+  "popupOpenTabsSectionTitle": {
+    "message": "開いているタブ"
+  },
+  "popupOpenTabTag": {
+    "message": "タブ"
+  },
+  "errorSwitchOpenTabFailed": {
+    "message": "タブの切り替えに失敗しました。タブがすでに閉じられている可能性があります。"
+  },
+  "openTabSearchTitle": {
+    "message": "開いているタブ検索"
+  },
+  "openTabSearchLabel": {
+    "message": "ポップアップ検索に開いているタブを含める"
+  },
+  "openTabSearchDescription": {
+    "message": "有効にすると、ポップアップの検索候補でブックマークとブラウザ履歴の間に一致する開いているタブを表示し、選択してそのまま切り替えられます。"
   }
 }

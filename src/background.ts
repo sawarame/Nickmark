@@ -3,6 +3,7 @@ import {
   ENABLED_PRESETS_STORAGE_KEY,
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
+  OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
   RuntimeMessage,
   SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
   SYNC_KEY_PREFIX,
@@ -14,6 +15,7 @@ import {
   clearEnabledPresetsCache,
   clearOpenInCurrentIfNewTabCache,
   clearOpenInNewTabCache,
+  clearOpenTabSearchEnabledCache,
   clearSwitchToExistingTabCache,
   clearThemeColorCache,
   getSyncEnabled,
@@ -24,6 +26,7 @@ import {
   updateMaxBatchOpenTabsCache,
   updateOpenInCurrentIfNewTabCache,
   updateOpenInNewTabCache,
+  updateOpenTabSearchEnabledCache,
   updateSwitchToExistingTabCache,
   updateSyncEnabledCache,
   updateThemeColorCache
@@ -40,6 +43,7 @@ export * from './shared/presets';
 export * from './shared/theme';
 export * from './shared/storage';
 export * from './shared/search';
+export * from './shared/openTabs';
 export * from './shared/commands';
 
 // バックグラウンドの Service Worker 環境でのみ初期化とリスナー登録を行う
@@ -70,6 +74,7 @@ if (typeof window === 'undefined') {
         clearOpenInNewTabCache();
         clearOpenInCurrentIfNewTabCache();
         clearSwitchToExistingTabCache();
+        clearOpenTabSearchEnabledCache();
         clearThemeColorCache();
       }
       if (changes.maxBatchOpenTabs) {
@@ -99,6 +104,9 @@ if (typeof window === 'undefined') {
       }
       if (changes[SWITCH_TO_EXISTING_TAB_STORAGE_KEY]) {
         updateSwitchToExistingTabCache(changes[SWITCH_TO_EXISTING_TAB_STORAGE_KEY].newValue);
+      }
+      if (changes[OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY]) {
+        updateOpenTabSearchEnabledCache(changes[OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY].newValue);
       }
       if (changes[THEME_COLOR_STORAGE_KEY]) {
         updateThemeColorCache(changes[THEME_COLOR_STORAGE_KEY].newValue);

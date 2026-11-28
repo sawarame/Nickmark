@@ -127,9 +127,19 @@
       </div>
 
       <template v-for="(item, index) in items" :key="item.id">
-        <!-- ブラウザ履歴候補セクション見出し（ブックマーク候補との境界に表示） -->
+        <!-- 開いているタブ候補セクション見出し（ブックマーク候補との境界に表示） -->
         <div
-          v-if="index === bookmarkItems.length && historyItems.length > 0"
+          v-if="index === bookmarkItems.length && openTabItems.length > 0"
+          class="palette-section-header"
+          role="presentation"
+        >
+          <i class="pi pi-window-maximize section-header-icon" aria-hidden="true" />
+          <span>{{ tr('popupOpenTabsSectionTitle') || '開いているタブ' }}</span>
+        </div>
+
+        <!-- ブラウザ履歴候補セクション見出し（ブックマーク／開いているタブ候補との境界に表示） -->
+        <div
+          v-if="index === bookmarkItems.length + openTabItems.length && historyItems.length > 0"
           class="palette-section-header"
           role="presentation"
         >
@@ -166,6 +176,11 @@
             <CommandPromptIcon
               v-else-if="item.kind === 'command' || item.kind === 'completion'"
               class="item-icon item-icon-cmd"
+            />
+            <i
+              v-else-if="item.kind === 'tab'"
+              class="pi pi-window-maximize item-icon item-icon-tab"
+              aria-hidden="true"
             />
             <i
               v-else-if="item.kind === 'history'"
@@ -228,10 +243,12 @@ import {
   BatchOpenConfirmationData,
   BookmarkEntry,
   BookmarkletExecutionResult,
+  DEFAULT_OPEN_TAB_SEARCH_ENABLED,
   DEFAULT_SWITCH_TO_EXISTING_TAB,
   ENABLED_PRESETS_STORAGE_KEY,
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
+  OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
   PaletteItem,
   PresetId,
   RuntimeMessage,
@@ -253,6 +270,7 @@ import {
   searchHistoryPaletteItems,
   shouldSearchHistoryForQuery
 } from './shared/history';
+import { activateTabById, buildOpenTabPaletteItems } from './shared/openTabs';
 import {
   createPointerSelectionState,
   PointerSelectionState,
@@ -273,6 +291,7 @@ import {
   getMaxBatchOpenTabs,
   getOpenInCurrentIfNewTab,
   getOpenInNewTab,
+  getOpenTabSearchEnabled,
   getSwitchToExistingTab,
   getThemeColor,
   loadBookmarksData,
@@ -302,6 +321,8 @@ const selectedIndex = ref(0);
 const bookmarksSnapshot = ref<Record<string, BookmarkEntry[]>>({});
 const enabledPresetIds = ref<PresetId[]>([]);
 const currentTab = ref<chrome.tabs.Tab | undefined>(undefined);
+const openTabsSnapshot = ref<chrome.tabs.Tab[]>([]);
+const openTabSearchEnabled = ref(DEFAULT_OPEN_TAB_SEARCH_ENABLED);
 const isHistorySearchActive = ref(false);
 const openInNewTabByDefault = ref(false);
 const openInCurrentIfNewTab = ref(false);
@@ -383,6 +404,7 @@ const optionRefs = ref<Map<number, HTMLElement>>(new Map());
 let feedbackDismissTimer: ReturnType<typeof setTimeout> | null = null;
 let historyDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let historyRequestSeq = 0;
+let lastSyncQuery = '';
 
 /**
  * 現在の入力がコマンドモード（`:` または `;` 開始）かどうかを判定します。
@@ -423,12 +445,35 @@ const bookmarkItems = computed((): PaletteItem[] => {
 });
 
 /**
- * 上部のブックマーク・コマンド候補と下部のブラウザ履歴候補を結合した全候補リストを算出します。
+ * 通常検索時に起動時取得した全ウィンドウのタブスナップショットから同期算出される「開いているタブ」候補リストを返します。
+ * 設定 OFF 時や確認ダイアログ表示中、コマンド入力・末尾 `/` フォルダ指定時は空配列を返します。
+ * @returns 開いているタブ系パレット候補アイテム配列
+ */
+const openTabItems = computed((): PaletteItem[] => {
+  void i18nVersion.value;
+  if (!openTabSearchEnabled.value || pendingBatchConfirm.value) return [];
+  return buildOpenTabPaletteItems(openTabsSnapshot.value, query.value, {
+    currentTabId: currentTab.value?.id,
+    currentWindowId: currentTab.value?.windowId
+  });
+});
+
+/**
+ * 同期的に算出される候補（ブックマーク・コマンド候補＋開いているタブ候補）を結合した配列を算出します。
+ * @returns 同期候補アイテム配列
+ */
+const syncItems = computed((): PaletteItem[] => {
+  if (openTabItems.value.length === 0) return bookmarkItems.value;
+  return [...bookmarkItems.value, ...openTabItems.value];
+});
+
+/**
+ * 上部のブックマーク・コマンド候補、中央の開いているタブ候補、下部のブラウザ履歴候補を結合した全候補リストを算出します。
  * @returns パレット表示用の結合候補アイテム配列
  */
 const items = computed((): PaletteItem[] => {
-  if (historyItems.value.length === 0) return bookmarkItems.value;
-  return [...bookmarkItems.value, ...historyItems.value];
+  if (historyItems.value.length === 0) return syncItems.value;
+  return [...syncItems.value, ...historyItems.value];
 });
 
 /**
@@ -522,17 +567,34 @@ const clearHistoryDebounceTimer = (): void => {
   }
 };
 
-// 同期候補（ブックマーク・コマンド）の変化時はポインターホバーを抑止し選択インデックスを先頭へリセットする
-watch(bookmarkItems, newBookmarks => {
+// 同期候補（ブックマーク・コマンド・開いているタブ）の変化時はポインターホバーを抑止し、
+// クエリ変更時は先頭へリセット、同一クエリ内での非同期初期到着や設定同期時は既存選択位置を可能な限り維持する
+watch(syncItems, (newSyncItems, oldSyncItems) => {
+  const queryChanged = query.value !== lastSyncQuery;
+  lastSyncQuery = query.value;
+
+  const prevSelectedId =
+    !queryChanged && selectedIndex.value >= 0
+      ? (oldSyncItems?.[selectedIndex.value]?.id ?? items.value[selectedIndex.value]?.id)
+      : undefined;
+
   suppressPointerHover();
   optionRefs.value.clear();
-  selectedIndex.value = newBookmarks.length > 0 ? 0 : -1;
+
+  if (prevSelectedId) {
+    const nextIdx = newSyncItems.findIndex(item => item.id === prevSelectedId);
+    if (nextIdx !== -1) {
+      selectedIndex.value = nextIdx;
+      return;
+    }
+  }
+  selectedIndex.value = newSyncItems.length > 0 ? 0 : -1;
 });
 
 // 通常検索入力に応じて非同期でブラウザ履歴を検索し、レースコンディションを防ぎつつ候補下部に結合する
 watch(
-  [query, isHistorySearchActive, pendingBatchConfirm, bookmarkItems],
-  ([newQuery, historyActive, batchConfirm, currentBookmarks]) => {
+  [query, isHistorySearchActive, pendingBatchConfirm, bookmarkItems, openTabItems],
+  ([newQuery, historyActive, batchConfirm, currentBookmarks, currentOpenTabs]) => {
     clearHistoryDebounceTimer();
 
     if (!historyActive || !!batchConfirm || !shouldSearchHistoryForQuery(newQuery)) {
@@ -546,9 +608,12 @@ watch(
 
     const seq = ++historyRequestSeq;
     isHistorySearchPending.value = true;
-    const excludeUrls = currentBookmarks
-      .filter(item => item.kind === 'bookmark')
-      .map(item => item.executeValue);
+    const excludeUrls = [
+      ...currentBookmarks
+        .filter(item => item.kind === 'bookmark')
+        .map(item => item.executeValue),
+      ...currentOpenTabs.map(item => item.executeValue)
+    ];
 
     historyDebounceTimer = setTimeout(async () => {
       historyDebounceTimer = null;
@@ -1063,6 +1128,36 @@ const executeItem = async (
       return;
     }
 
+    if (item.kind === 'tab') {
+      if (typeof item.tabId !== 'number') {
+        feedback.value = {
+          severity: 'error',
+          message:
+            tr('errorSwitchOpenTabFailed') ||
+            'タブの切り替えに失敗しました。タブがすでに閉じられている可能性があります。'
+        };
+        await focusSearchInput();
+        return;
+      }
+
+      try {
+        await activateTabById(item.tabId, item.windowId, currentTab.value?.windowId);
+        closePopup();
+      } catch (err: unknown) {
+        console.warn('開いているタブへの切り替えに失敗しました:', err);
+        // すでに閉じられたタブをスナップショットから除外して候補一覧を最新化する
+        openTabsSnapshot.value = openTabsSnapshot.value.filter(tab => tab.id !== item.tabId);
+        feedback.value = {
+          severity: 'error',
+          message:
+            tr('errorSwitchOpenTabFailed') ||
+            'タブの切り替えに失敗しました。タブがすでに閉じられている可能性があります。'
+        };
+        await focusSearchInput();
+      }
+      return;
+    }
+
     if (item.kind === 'history') {
       await openUrlWithDisposition(
         item.executeValue,
@@ -1299,6 +1394,9 @@ const handlePopupStorageChanged = async (
   if (changes[SWITCH_TO_EXISTING_TAB_STORAGE_KEY] || changes.isSyncEnabled) {
     switchToExistingTab.value = await getSwitchToExistingTab(true);
   }
+  if (changes[OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY] || changes.isSyncEnabled) {
+    openTabSearchEnabled.value = await getOpenTabSearchEnabled(true);
+  }
   if (changes[THEME_COLOR_STORAGE_KEY] || changes.isSyncEnabled) {
     const nextThemeColor = await getThemeColor(true);
     applyThemeColor(nextThemeColor);
@@ -1330,6 +1428,7 @@ onMounted(async (): Promise<void> => {
       openInNewTabByDefault.value = initial.openInNewTab;
       openInCurrentIfNewTab.value = initial.openInCurrentIfNewTab;
       switchToExistingTab.value = initial.switchToExistingTab;
+      openTabSearchEnabled.value = initial.openTabSearchEnabled;
       applyThemeColor(initial.themeColor);
 
       // 取得済みの言語設定と同期キャッシュを突き合わせ、必要な場合のみ辞書読込と再描画を行う
@@ -1354,18 +1453,26 @@ onMounted(async (): Promise<void> => {
     }
   };
 
-  const initCurrentTab = async (): Promise<void> => {
-    try {
-      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tabs.length > 0) {
-        currentTab.value = tabs[0];
-      }
-    } catch (err: unknown) {
-      console.warn('アクティブタブ情報の取得に失敗しました:', err);
+  const initTabs = async (): Promise<void> => {
+    const [activeResult, allResult] = await Promise.allSettled([
+      chrome.tabs.query({ active: true, currentWindow: true }),
+      chrome.tabs.query({})
+    ]);
+
+    if (activeResult.status === 'fulfilled' && activeResult.value.length > 0) {
+      currentTab.value = activeResult.value[0];
+    } else if (activeResult.status === 'rejected') {
+      console.warn('アクティブタブ情報の取得に失敗しました:', activeResult.reason);
+    }
+
+    if (allResult.status === 'fulfilled') {
+      openTabsSnapshot.value = allResult.value;
+    } else {
+      console.warn('開いているタブ一覧の取得に失敗しました:', allResult.reason);
     }
   };
 
-  await Promise.all([initStorageAndI18n(), initCurrentTab()]);
+  await Promise.all([initStorageAndI18n(), initTabs()]);
 });
 
 onUnmounted(() => {
@@ -1579,6 +1686,7 @@ onUnmounted(() => {
   color: var(--p-primary-color, #10b981);
 }
 
+.item-icon-tab,
 .item-icon-history {
   color: var(--p-text-muted-color);
 }

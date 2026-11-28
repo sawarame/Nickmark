@@ -722,5 +722,23 @@
   },
   "switchToExistingTabDescription": {
     "message": "啟用後，從命令面板不使用修飾鍵直接開啟書籤或瀏覽紀錄時，若已有分頁開啟相同的 URL，將直接切換至該分頁而不再重複開啟（Cmd/Ctrl/Alt+Enter 與 Shift+Enter 仍會於新分頁開啟）。"
+  },
+  "popupOpenTabsSectionTitle": {
+    "message": "已開啟的分頁"
+  },
+  "popupOpenTabTag": {
+    "message": "分頁"
+  },
+  "errorSwitchOpenTabFailed": {
+    "message": "切換至該分頁失敗。該分頁可能已被關閉。"
+  },
+  "openTabSearchTitle": {
+    "message": "已開啟分頁搜尋"
+  },
+  "openTabSearchLabel": {
+    "message": "在命令面板搜尋中包含已開啟的分頁"
+  },
+  "openTabSearchDescription": {
+    "message": "啟用後，在命令面板搜尋結果中會在書籤與瀏覽紀錄之間顯示符合的已開啟分頁，選擇即可直接切換。"
   }
 }

@@ -722,5 +722,23 @@
   },
   "switchToExistingTabDescription": {
     "message": "When enabled, opening a bookmark or browser history item from the popup without modifier keys switches to an existing tab with the same URL instead of opening a new one (Cmd/Ctrl/Alt+Enter and Shift+Enter still open in a new tab)."
+  },
+  "popupOpenTabsSectionTitle": {
+    "message": "Open Tabs"
+  },
+  "popupOpenTabTag": {
+    "message": "Tab"
+  },
+  "errorSwitchOpenTabFailed": {
+    "message": "Failed to switch to the tab. It may have already been closed."
+  },
+  "openTabSearchTitle": {
+    "message": "Open Tab Search"
+  },
+  "openTabSearchLabel": {
+    "message": "Include Open Tabs in Popup Search"
+  },
+  "openTabSearchDescription": {
+    "message": "When enabled, matching open tabs are shown between bookmarks and browser history in the popup, allowing you to switch directly to them."
   }
 }

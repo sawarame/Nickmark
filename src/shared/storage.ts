@@ -2,12 +2,14 @@ import {
   BatchOpenResult,
   BookmarkEntry,
   DEFAULT_MAX_BATCH_OPEN_TABS,
+  DEFAULT_OPEN_TAB_SEARCH_ENABLED,
   DEFAULT_SWITCH_TO_EXISTING_TAB,
   ENABLED_PRESETS_STORAGE_KEY,
   FolderInfo,
   ListSortOption,
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
+  OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
   PopupInitialStorageData,
   PresetId,
   SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
@@ -395,6 +397,10 @@ const switchToExistingTabSetting = createSyncedBooleanSetting(
   SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
   DEFAULT_SWITCH_TO_EXISTING_TAB
 );
+const openTabSearchEnabledSetting = createSyncedBooleanSetting(
+  OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
+  DEFAULT_OPEN_TAB_SEARCH_ENABLED
+);
 
 /**
  * メモリ上に保持されている「デフォルトで別タブで開く」設定キャッシュおよび読み込みプロミスを破棄します。
@@ -583,6 +589,69 @@ export async function getSwitchToExistingTab(
  */
 export async function setSwitchToExistingTab(enabled: boolean): Promise<boolean> {
   return switchToExistingTabSetting.set(enabled);
+}
+
+/**
+ * メモリ上に保持されている「開いているタブ検索」設定キャッシュおよび読み込みプロミスを破棄します。
+ * @returns なし
+ */
+export function clearOpenTabSearchEnabledCache(): void {
+  openTabSearchEnabledSetting.clearCache();
+}
+
+/**
+ * 「開いているタブ検索」設定のメモリキャッシュを外部（storage.onChanged リスナー等）から更新します。
+ * @param value - 更新後の設定値（未設定時はデフォルト値 true）
+ * @returns なし
+ */
+export function updateOpenTabSearchEnabledCache(value: unknown): void {
+  openTabSearchEnabledSetting.updateCache(value);
+}
+
+/**
+ * 指定されたストレージ領域（local または sync）から「開いているタブ検索」設定を読み込みます。
+ * @param area - 読み込み元のストレージ領域（'local' または 'sync'）
+ * @returns 有効または未設定の場合は true、明示的に無効な場合は false
+ */
+export async function loadOpenTabSearchEnabledFromStorage(
+  area: 'local' | 'sync'
+): Promise<boolean> {
+  return openTabSearchEnabledSetting.loadFromStorage(area);
+}
+
+/**
+ * 指定されたストレージ領域（local または sync）に「開いているタブ検索」設定を保存します。
+ * @param area - 保存先のストレージ領域（'local' または 'sync'）
+ * @param enabled - 有効にする場合は true、無効にする場合は false
+ * @returns 正規化されて保存された設定値
+ */
+export async function saveOpenTabSearchEnabledToStorage(
+  area: 'local' | 'sync',
+  enabled: boolean
+): Promise<boolean> {
+  return openTabSearchEnabledSetting.saveToStorage(area, enabled);
+}
+
+/**
+ * 「開いているタブ検索」設定を取得します。
+ * Google アカウント同期が ON の場合は sync ストレージ、OFF の場合は local ストレージから取得し、メモリにキャッシュします。
+ * @param forceRefresh - true の場合、キャッシュを破棄してストレージから再読み込みします
+ * @returns 有効または未設定の場合は true、明示的に無効な場合は false
+ */
+export async function getOpenTabSearchEnabled(
+  forceRefresh: boolean = false
+): Promise<boolean> {
+  return openTabSearchEnabledSetting.get(forceRefresh);
+}
+
+/**
+ * 「開いているタブ検索」設定を保存します。
+ * Google アカウント同期が ON の場合は sync と local の双方に保存し、OFF の場合は local に保存します。
+ * @param enabled - 有効にする場合は true、無効にする場合は false
+ * @returns 正規化されて保存された設定値
+ */
+export async function setOpenTabSearchEnabled(enabled: boolean): Promise<boolean> {
+  return openTabSearchEnabledSetting.set(enabled);
 }
 
 let themeColorCache: ThemeColor | null = null;
@@ -926,6 +995,7 @@ export async function loadPopupInitialData(): Promise<PopupInitialStorageData> {
     OPEN_IN_NEW_TAB_STORAGE_KEY,
     OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
     SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
+    OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
     THEME_COLOR_STORAGE_KEY
   ]);
 
@@ -970,6 +1040,12 @@ export async function loadPopupInitialData(): Promise<PopupInitialStorageData> {
   );
   switchToExistingTabSetting.updateCache(switchToExistingTab);
 
+  const openTabSearchEnabled = resolveBooleanSettingValue(
+    sourceAreaData[OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY],
+    DEFAULT_OPEN_TAB_SEARCH_ENABLED
+  );
+  openTabSearchEnabledSetting.updateCache(openTabSearchEnabled);
+
   const themeColor = parseValidThemeColor(sourceAreaData[THEME_COLOR_STORAGE_KEY]);
   updateThemeColorCache(themeColor);
 
@@ -982,6 +1058,7 @@ export async function loadPopupInitialData(): Promise<PopupInitialStorageData> {
     openInNewTab,
     openInCurrentIfNewTab,
     switchToExistingTab,
+    openTabSearchEnabled,
     themeColor
   };
 }
@@ -1315,6 +1392,7 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
         clearOpenInNewTabCache();
         clearOpenInCurrentIfNewTabCache();
         clearSwitchToExistingTabCache();
+        clearOpenTabSearchEnabledCache();
         clearThemeColorCache();
       }
       if (changes.maxBatchOpenTabs) {
@@ -1335,7 +1413,8 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
     for (const setting of [
       openInNewTabSetting,
       openInCurrentIfNewTabSetting,
-      switchToExistingTabSetting
+      switchToExistingTabSetting,
+      openTabSearchEnabledSetting
     ]) {
       if (changes[setting.storageKey]) {
         if (
