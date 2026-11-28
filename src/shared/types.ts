@@ -246,6 +246,16 @@ export const OPEN_IN_NEW_TAB_STORAGE_KEY = 'openInNewTab';
 export const OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY = 'openInCurrentIfNewTab';
 
 /**
+ * すでに同じ URL が開いているタブへ移動する設定を保存するストレージキー
+ */
+export const SWITCH_TO_EXISTING_TAB_STORAGE_KEY = 'switchToExistingTab';
+
+/**
+ * 「すでに同じ URL が開いているタブへ移動する」設定のデフォルト値
+ */
+export const DEFAULT_SWITCH_TO_EXISTING_TAB = true;
+
+/**
  * 選択可能なテーマカラー識別子のリテラル型
  */
 export type ThemeColor = 'emerald' | 'blue' | 'slate' | 'indigo' | 'orange' | 'rose';
@@ -413,6 +423,8 @@ export interface PopupInitialStorageData {
   openInNewTab: boolean;
   /** 新しいタブのときはそのタブで開く設定の有効／無効フラグ */
   openInCurrentIfNewTab: boolean;
+  /** すでに同じ URL が開いているタブへ移動する設定の有効／無効フラグ */
+  switchToExistingTab: boolean;
   /** 適用するテーマカラー識別子 */
   themeColor: ThemeColor;
 }

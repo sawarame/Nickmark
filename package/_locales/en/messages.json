@@ -713,5 +713,14 @@
   },
   "themeColorRose": {
     "message": "Rose"
+  },
+  "switchToExistingTabTitle": {
+    "message": "Switch to Existing Tab"
+  },
+  "switchToExistingTabLabel": {
+    "message": "Switch to an already open tab"
+  },
+  "switchToExistingTabDescription": {
+    "message": "When enabled, opening a bookmark or browser history item from the popup without modifier keys switches to an existing tab with the same URL instead of opening a new one (Cmd/Ctrl/Alt+Enter and Shift+Enter still open in a new tab)."
   }
 }

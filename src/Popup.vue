@@ -228,18 +228,22 @@ import {
   BatchOpenConfirmationData,
   BookmarkEntry,
   BookmarkletExecutionResult,
+  DEFAULT_SWITCH_TO_EXISTING_TAB,
   ENABLED_PRESETS_STORAGE_KEY,
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
   PaletteItem,
   PresetId,
   RuntimeMessage,
+  SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
   TabDisposition,
   THEME_COLOR_STORAGE_KEY,
   TipEntry
 } from './shared/types';
 import {
   executeNickmarkCommand,
+  hasTabModifierKey,
+  NavigateUrlOptions,
   navigateWithDisposition,
   openUrlWithDisposition,
   resolvePopupTabDisposition
@@ -269,6 +273,7 @@ import {
   getMaxBatchOpenTabs,
   getOpenInCurrentIfNewTab,
   getOpenInNewTab,
+  getSwitchToExistingTab,
   getThemeColor,
   loadBookmarksData,
   loadPopupInitialData,
@@ -300,6 +305,7 @@ const currentTab = ref<chrome.tabs.Tab | undefined>(undefined);
 const isHistorySearchActive = ref(false);
 const openInNewTabByDefault = ref(false);
 const openInCurrentIfNewTab = ref(false);
+const switchToExistingTab = ref(DEFAULT_SWITCH_TO_EXISTING_TAB);
 const historyItems = ref<PaletteItem[]>([]);
 const isHistorySearchPending = ref(false);
 
@@ -1010,9 +1016,14 @@ const executeClipboardPresetInPopup = async (
  * 指定された候補アイテムを実行します（URL 遷移、ブックマークレット、フォルダ一括オープン、補完またはコマンド）。
  * @param item - 実行対象の候補アイテム
  * @param disposition - 通常 URL 遷移時のタブの開き方
+ * @param allowSwitchToExistingTab - 修飾キーなしの通常起動として既存タブへの移動を許可するか（既定: false）
  * @returns 処理完了を示す Promise
  */
-const executeItem = async (item: PaletteItem, disposition: TabDisposition): Promise<void> => {
+const executeItem = async (
+  item: PaletteItem,
+  disposition: TabDisposition,
+  allowSwitchToExistingTab: boolean = false
+): Promise<void> => {
   if (isExecuting.value) return;
   clearFeedbackDismissTimer();
   feedback.value = null;
@@ -1030,13 +1041,19 @@ const executeItem = async (item: PaletteItem, disposition: TabDisposition): Prom
       return;
     }
 
+    const navigationOptions: NavigateUrlOptions = {
+      switchToExistingTab: allowSwitchToExistingTab && switchToExistingTab.value,
+      currentWindowId: currentTab.value?.windowId
+    };
+
     if (item.kind === 'bookmark') {
       await navigateWithDisposition(
         item.executeValue,
         disposition,
         currentTab.value?.id,
         item.matchTarget?.templateUrl,
-        item.matchTarget?.nickname
+        item.matchTarget?.nickname,
+        navigationOptions
       );
       if (disposition === 'newBackgroundTab') {
         await focusSearchInput();
@@ -1047,7 +1064,12 @@ const executeItem = async (item: PaletteItem, disposition: TabDisposition): Prom
     }
 
     if (item.kind === 'history') {
-      await openUrlWithDisposition(item.executeValue, disposition, currentTab.value?.id);
+      await openUrlWithDisposition(
+        item.executeValue,
+        disposition,
+        currentTab.value?.id,
+        navigationOptions
+      );
       if (disposition === 'newBackgroundTab') {
         await focusSearchInput();
       } else {
@@ -1130,7 +1152,7 @@ const executeItem = async (item: PaletteItem, disposition: TabDisposition): Prom
 const executeSelectedOrQuery = async (event: KeyboardEvent): Promise<void> => {
   const target = items.value[selectedIndex.value] ?? items.value[0];
   if (target) {
-    await executeItem(target, getDispositionFromEvent(event));
+    await executeItem(target, getDispositionFromEvent(event), !hasTabModifierKey(event));
     return;
   }
 
@@ -1155,7 +1177,7 @@ const executeSelectedOrQuery = async (event: KeyboardEvent): Promise<void> => {
  * @returns 処理完了を示す Promise
  */
 const handleItemClick = async (event: MouseEvent, item: PaletteItem): Promise<void> => {
-  await executeItem(item, getDispositionFromEvent(event));
+  await executeItem(item, getDispositionFromEvent(event), !hasTabModifierKey(event));
 };
 
 /**
@@ -1274,6 +1296,9 @@ const handlePopupStorageChanged = async (
   if (changes[OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY] || changes.isSyncEnabled) {
     openInCurrentIfNewTab.value = await getOpenInCurrentIfNewTab(true);
   }
+  if (changes[SWITCH_TO_EXISTING_TAB_STORAGE_KEY] || changes.isSyncEnabled) {
+    switchToExistingTab.value = await getSwitchToExistingTab(true);
+  }
   if (changes[THEME_COLOR_STORAGE_KEY] || changes.isSyncEnabled) {
     const nextThemeColor = await getThemeColor(true);
     applyThemeColor(nextThemeColor);
@@ -1304,6 +1329,7 @@ onMounted(async (): Promise<void> => {
       enabledPresetIds.value = initial.enabledPresetIds;
       openInNewTabByDefault.value = initial.openInNewTab;
       openInCurrentIfNewTab.value = initial.openInCurrentIfNewTab;
+      switchToExistingTab.value = initial.switchToExistingTab;
       applyThemeColor(initial.themeColor);
 
       // 取得済みの言語設定と同期キャッシュを突き合わせ、必要な場合のみ辞書読込と再描画を行う

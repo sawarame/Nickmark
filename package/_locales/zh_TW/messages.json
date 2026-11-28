@@ -713,5 +713,14 @@
   },
   "themeColorRose": {
     "message": "玫瑰紅"
+  },
+  "switchToExistingTabTitle": {
+    "message": "切換至現有分頁"
+  },
+  "switchToExistingTabLabel": {
+    "message": "切換至已開啟的相同 URL 分頁"
+  },
+  "switchToExistingTabDescription": {
+    "message": "啟用後，從命令面板不使用修飾鍵直接開啟書籤或瀏覽紀錄時，若已有分頁開啟相同的 URL，將直接切換至該分頁而不再重複開啟（Cmd/Ctrl/Alt+Enter 與 Shift+Enter 仍會於新分頁開啟）。"
   }
 }

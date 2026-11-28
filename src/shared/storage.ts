@@ -2,6 +2,7 @@ import {
   BatchOpenResult,
   BookmarkEntry,
   DEFAULT_MAX_BATCH_OPEN_TABS,
+  DEFAULT_SWITCH_TO_EXISTING_TAB,
   ENABLED_PRESETS_STORAGE_KEY,
   FolderInfo,
   ListSortOption,
@@ -9,6 +10,7 @@ import {
   OPEN_IN_NEW_TAB_STORAGE_KEY,
   PopupInitialStorageData,
   PresetId,
+  SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
   SYNC_KEY_PREFIX,
   THEME_COLOR_STORAGE_KEY,
   ThemeColor
@@ -295,11 +297,27 @@ export async function setEnabledPresetIds(
 }
 
 /**
+ * ストレージから取得した真偽値設定を正規化します。
+ * 未保存（`undefined` または `null`）の場合は指定されたデフォルト値を返します。
+ * @param value - ストレージから読み込んだ生の設定値
+ * @param defaultValue - 未保存時に採用するデフォルト値（省略時は false）
+ * @returns 正規化された真偽値
+ */
+export function resolveBooleanSettingValue(
+  value: unknown,
+  defaultValue: boolean = false
+): boolean {
+  if (value === undefined || value === null) return defaultValue;
+  return Boolean(value);
+}
+
+/**
  * Google アカウント同期対象の boolean 設定を管理するコントローラを生成します。
  * @param storageKey - ストレージ上のキー名
+ * @param defaultValue - ストレージ未保存時に採用するデフォルト値（省略時は false）
  * @returns キャッシュ制御・読込・保存を行うメソッド群
  */
-function createSyncedBooleanSetting(storageKey: string) {
+function createSyncedBooleanSetting(storageKey: string, defaultValue: boolean = false) {
   let cache: boolean | null = null;
   let loadPromise: Promise<boolean> | null = null;
 
@@ -309,14 +327,14 @@ function createSyncedBooleanSetting(storageKey: string) {
   };
 
   const updateCache = (value: unknown): void => {
-    cache = Boolean(value);
+    cache = resolveBooleanSettingValue(value, defaultValue);
     loadPromise = null;
   };
 
   const loadFromStorage = async (area: 'local' | 'sync'): Promise<boolean> => {
     const storageArea = area === 'sync' ? chrome.storage.sync : chrome.storage.local;
     const data = await storageArea.get(storageKey);
-    return Boolean(data[storageKey]);
+    return resolveBooleanSettingValue(data[storageKey], defaultValue);
   };
 
   const saveToStorage = async (area: 'local' | 'sync', enabled: boolean): Promise<boolean> => {
@@ -361,6 +379,7 @@ function createSyncedBooleanSetting(storageKey: string) {
 
   return {
     storageKey,
+    defaultValue,
     clearCache,
     updateCache,
     loadFromStorage,
@@ -372,6 +391,10 @@ function createSyncedBooleanSetting(storageKey: string) {
 
 const openInNewTabSetting = createSyncedBooleanSetting(OPEN_IN_NEW_TAB_STORAGE_KEY);
 const openInCurrentIfNewTabSetting = createSyncedBooleanSetting(OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY);
+const switchToExistingTabSetting = createSyncedBooleanSetting(
+  SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
+  DEFAULT_SWITCH_TO_EXISTING_TAB
+);
 
 /**
  * メモリ上に保持されている「デフォルトで別タブで開く」設定キャッシュおよび読み込みプロミスを破棄します。
@@ -497,6 +520,69 @@ export async function getOpenInCurrentIfNewTab(
  */
 export async function setOpenInCurrentIfNewTab(enabled: boolean): Promise<boolean> {
   return openInCurrentIfNewTabSetting.set(enabled);
+}
+
+/**
+ * メモリ上に保持されている「すでに開いているタブへ移動する」設定キャッシュおよび読み込みプロミスを破棄します。
+ * @returns なし
+ */
+export function clearSwitchToExistingTabCache(): void {
+  switchToExistingTabSetting.clearCache();
+}
+
+/**
+ * 「すでに開いているタブへ移動する」設定のメモリキャッシュを外部（storage.onChanged リスナー等）から更新します。
+ * @param value - 更新後の設定値（未設定時はデフォルト値 true）
+ * @returns なし
+ */
+export function updateSwitchToExistingTabCache(value: unknown): void {
+  switchToExistingTabSetting.updateCache(value);
+}
+
+/**
+ * 指定されたストレージ領域（local または sync）から「すでに開いているタブへ移動する」設定を読み込みます。
+ * @param area - 読み込み元のストレージ領域（'local' または 'sync'）
+ * @returns 有効または未設定の場合は true、明示的に無効な場合は false
+ */
+export async function loadSwitchToExistingTabFromStorage(
+  area: 'local' | 'sync'
+): Promise<boolean> {
+  return switchToExistingTabSetting.loadFromStorage(area);
+}
+
+/**
+ * 指定されたストレージ領域（local または sync）に「すでに開いているタブへ移動する」設定を保存します。
+ * @param area - 保存先のストレージ領域（'local' または 'sync'）
+ * @param enabled - 有効にする場合は true、無効にする場合は false
+ * @returns 正規化されて保存された設定値
+ */
+export async function saveSwitchToExistingTabToStorage(
+  area: 'local' | 'sync',
+  enabled: boolean
+): Promise<boolean> {
+  return switchToExistingTabSetting.saveToStorage(area, enabled);
+}
+
+/**
+ * 「すでに開いているタブへ移動する」設定を取得します。
+ * Google アカウント同期が ON の場合は sync ストレージ、OFF の場合は local ストレージから取得し、メモリにキャッシュします。
+ * @param forceRefresh - true の場合、キャッシュを破棄してストレージから再読み込みします
+ * @returns 有効または未設定の場合は true、明示的に無効な場合は false
+ */
+export async function getSwitchToExistingTab(
+  forceRefresh: boolean = false
+): Promise<boolean> {
+  return switchToExistingTabSetting.get(forceRefresh);
+}
+
+/**
+ * 「すでに開いているタブへ移動する」設定を保存します。
+ * Google アカウント同期が ON の場合は sync と local の双方に保存し、OFF の場合は local に保存します。
+ * @param enabled - 有効にする場合は true、無効にする場合は false
+ * @returns 正規化されて保存された設定値
+ */
+export async function setSwitchToExistingTab(enabled: boolean): Promise<boolean> {
+  return switchToExistingTabSetting.set(enabled);
 }
 
 let themeColorCache: ThemeColor | null = null;
@@ -839,6 +925,7 @@ export async function loadPopupInitialData(): Promise<PopupInitialStorageData> {
     ENABLED_PRESETS_STORAGE_KEY,
     OPEN_IN_NEW_TAB_STORAGE_KEY,
     OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
+    SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
     THEME_COLOR_STORAGE_KEY
   ]);
 
@@ -877,6 +964,12 @@ export async function loadPopupInitialData(): Promise<PopupInitialStorageData> {
   const openInCurrentIfNewTab = Boolean(sourceAreaData[OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY]);
   openInCurrentIfNewTabSetting.updateCache(openInCurrentIfNewTab);
 
+  const switchToExistingTab = resolveBooleanSettingValue(
+    sourceAreaData[SWITCH_TO_EXISTING_TAB_STORAGE_KEY],
+    DEFAULT_SWITCH_TO_EXISTING_TAB
+  );
+  switchToExistingTabSetting.updateCache(switchToExistingTab);
+
   const themeColor = parseValidThemeColor(sourceAreaData[THEME_COLOR_STORAGE_KEY]);
   updateThemeColorCache(themeColor);
 
@@ -888,6 +981,7 @@ export async function loadPopupInitialData(): Promise<PopupInitialStorageData> {
     historySearchEnabled,
     openInNewTab,
     openInCurrentIfNewTab,
+    switchToExistingTab,
     themeColor
   };
 }
@@ -1220,6 +1314,7 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
         clearEnabledPresetsCache();
         clearOpenInNewTabCache();
         clearOpenInCurrentIfNewTabCache();
+        clearSwitchToExistingTabCache();
         clearThemeColorCache();
       }
       if (changes.maxBatchOpenTabs) {
@@ -1237,7 +1332,11 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
         updateEnabledPresetsCache(changes[ENABLED_PRESETS_STORAGE_KEY].newValue);
       }
     }
-    for (const setting of [openInNewTabSetting, openInCurrentIfNewTabSetting]) {
+    for (const setting of [
+      openInNewTabSetting,
+      openInCurrentIfNewTabSetting,
+      switchToExistingTabSetting
+    ]) {
       if (changes[setting.storageKey]) {
         if (
           (isSyncEnabledCache === true && area === 'sync') ||

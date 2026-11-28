@@ -713,5 +713,14 @@
   },
   "themeColorRose": {
     "message": "ローズ"
+  },
+  "switchToExistingTabTitle": {
+    "message": "既存タブへの移動"
+  },
+  "switchToExistingTabLabel": {
+    "message": "すでに開いているタブへ移動する"
+  },
+  "switchToExistingTabDescription": {
+    "message": "有効にすると、ポップアップからブックマークやブラウザ履歴を修飾キーなしで開く際、同じ URL のタブがすでに開いていれば新規遷移せずそのタブへ移動します（Cmd/Ctrl/Alt+Enter や Shift+Enter では常に新しいタブで開きます）。"
   }
 }
