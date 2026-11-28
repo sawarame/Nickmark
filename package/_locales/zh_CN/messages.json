@@ -722,5 +722,23 @@
   },
   "switchToExistingTabDescription": {
     "message": "开启后，在命令面板中不使用修饰键直接打开书签或浏览器历史记录时，若已有标签页打开了相同的 URL，将直接切换到该标签页而不再重复打开（Cmd/Ctrl/Alt+Enter 与 Shift+Enter 仍会在新标签页中打开）。"
+  },
+  "popupOpenTabsSectionTitle": {
+    "message": "已打开的标签页"
+  },
+  "popupOpenTabTag": {
+    "message": "标签页"
+  },
+  "errorSwitchOpenTabFailed": {
+    "message": "切换到该标签页失败。该标签页可能已被关闭。"
+  },
+  "openTabSearchTitle": {
+    "message": "已打开标签页搜索"
+  },
+  "openTabSearchLabel": {
+    "message": "在命令面板搜索中包含已打开的标签页"
+  },
+  "openTabSearchDescription": {
+    "message": "开启后，在命令面板搜索结果中会在书签与浏览器历史记录之间显示匹配的已打开标签页，选择即可直接切换。"
   }
 }

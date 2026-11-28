@@ -1,12 +1,11 @@
 import { t } from '../i18n';
+import { isRegularSearchQuery } from './openTabs';
 import { getHistorySearchEnabled } from './storage';
 import { MAX_HISTORY_SUGGESTIONS, PaletteItem } from './types';
 import {
   formatUrlForDisplay,
   getFaviconUrl,
   isBookmarkletUrl,
-  isCommandPrefixQuery,
-  normalizeNicknamePath,
   normalizeUrlForComparison,
   stripZeroWidthChars
 } from './url';
@@ -68,12 +67,7 @@ export async function getEffectiveHistorySearchEnabled(): Promise<boolean> {
  * @returns 履歴検索を実行すべき場合は true、除外すべき場合は false
  */
 export function shouldSearchHistoryForQuery(rawQuery: string): boolean {
-  const trimmed = stripZeroWidthChars(rawQuery).trim();
-  if (!trimmed) return false;
-  if (isCommandPrefixQuery(trimmed)) return false;
-  if (trimmed.endsWith('/')) return false;
-  if (trimmed.includes('/') && !normalizeNicknamePath(trimmed)) return false;
-  return true;
+  return isRegularSearchQuery(rawQuery);
 }
 
 /**

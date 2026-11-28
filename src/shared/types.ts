@@ -88,6 +88,7 @@ export type PaletteItemKind =
   | 'folder'
   | 'command'
   | 'completion'
+  | 'tab'
   | 'history';
 
 /**
@@ -132,6 +133,10 @@ export interface PaletteItem {
   matchTarget?: SuggestedMatchTarget;
   /** フォルダ一括オープン候補の場合の対象フォルダパス（任意） */
   folderPath?: string;
+  /** 開いているタブ候補の場合の対象タブ ID（任意） */
+  tabId?: number;
+  /** 開いているタブ候補の場合の対象ウィンドウ ID（任意） */
+  windowId?: number;
   /** `:add` 入力時の登録対象プレビュー情報（任意） */
   previewMeta?: AddPreviewMeta;
 }
@@ -256,6 +261,16 @@ export const SWITCH_TO_EXISTING_TAB_STORAGE_KEY = 'switchToExistingTab';
 export const DEFAULT_SWITCH_TO_EXISTING_TAB = true;
 
 /**
+ * ポップアップ検索に開いているタブを含める設定を保存するストレージキー
+ */
+export const OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY = 'openTabSearchEnabled';
+
+/**
+ * 「ポップアップ検索に開いているタブを含める」設定のデフォルト値
+ */
+export const DEFAULT_OPEN_TAB_SEARCH_ENABLED = true;
+
+/**
  * 選択可能なテーマカラー識別子のリテラル型
  */
 export type ThemeColor = 'emerald' | 'blue' | 'slate' | 'indigo' | 'orange' | 'rose';
@@ -375,6 +390,11 @@ export interface ColumnFilterQueries {
 }
 
 /**
+ * ポップアップに同時表示する開いているタブ候補の最大件数
+ */
+export const MAX_OPEN_TAB_SUGGESTIONS = 10;
+
+/**
  * ポップアップに同時表示するブラウザ履歴候補の最大件数
  */
 export const MAX_HISTORY_SUGGESTIONS = 10;
@@ -425,6 +445,8 @@ export interface PopupInitialStorageData {
   openInCurrentIfNewTab: boolean;
   /** すでに同じ URL が開いているタブへ移動する設定の有効／無効フラグ */
   switchToExistingTab: boolean;
+  /** ポップアップ検索に開いているタブを含める設定の有効／無効フラグ */
+  openTabSearchEnabled: boolean;
   /** 適用するテーマカラー識別子 */
   themeColor: ThemeColor;
 }

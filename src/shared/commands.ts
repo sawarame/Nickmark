@@ -24,6 +24,7 @@ import {
   saveBookmarksData,
   updateScore
 } from './storage';
+import { activateTabById } from './openTabs';
 
 /**
  * ブックマークレット実行時のエラー種別に応じた通知メッセージを返します。
@@ -245,15 +246,7 @@ export async function trySwitchToExistingTab(
       return true;
     }
 
-    const needsWindowFocus =
-      typeof matchedTab.windowId === 'number' &&
-      (effectiveWindowId === undefined || matchedTab.windowId !== effectiveWindowId);
-
-    // 別ウィンドウの場合はウィンドウフォーカスでポップアップが即時閉じても切替を取りこぼさないよう先にタブをアクティブ化する
-    await chrome.tabs.update(matchedTab.id, { active: true });
-    if (needsWindowFocus && typeof matchedTab.windowId === 'number') {
-      await chrome.windows.update(matchedTab.windowId, { focused: true });
-    }
+    await activateTabById(matchedTab.id, matchedTab.windowId, effectiveWindowId);
     return true;
   } catch (err: unknown) {
     console.warn('既存タブの検索・切り替えに失敗したため通常遷移へフォールバックします:', err);
