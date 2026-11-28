@@ -14,7 +14,8 @@ import {
   isSameUrl,
   isUserScriptsAvailable,
   normalizeCommandPrefix,
-  normalizeNicknamePath
+  normalizeNicknamePath,
+  normalizeUrlForComparison
 } from './url';
 import {
   createBookmarkEntry,
@@ -124,6 +125,143 @@ export async function executeBookmarklet(params: {
 }
 
 /**
+ * タブの開き方を明示指定する修飾キー（Shift / Cmd / Ctrl / Alt）が押下されているかを判定します。
+ * @param modifiers - キーボードまたはマウスイベントの修飾キー押下状態
+ * @returns いずれかの修飾キーが押下されている場合は true、すべて未押下の場合は false
+ */
+export function hasTabModifierKey(modifiers: {
+  shiftKey?: boolean;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+}): boolean {
+  return Boolean(
+    modifiers.shiftKey || modifiers.metaKey || modifiers.ctrlKey || modifiers.altKey
+  );
+}
+
+/**
+ * URL 遷移時の追加オプション
+ */
+export interface NavigateUrlOptions {
+  /** すでに同じ URL が開いているタブへ移動する機能を有効にするか（修飾キーなし かつ 設定 ON の場合のみ true） */
+  switchToExistingTab?: boolean;
+  /** 現在のウィンドウ ID（既存タブ検索時の優先順位判定に使用） */
+  currentWindowId?: number;
+}
+
+/**
+ * 指定されたタブ一覧から、対象 URL と正規化比較で一致する既存タブを優先順位付きで検索します。
+ * 優先順位:
+ * 1. 現在のウィンドウのアクティブタブ
+ * 2. 現在のウィンドウの他タブ
+ * 3. 他ウィンドウのアクティブタブ
+ * 4. 他ウィンドウの他タブ
+ * タブ側の比較対象 URL は `tab.url || tab.pendingUrl` とし、URL またはタブ ID を持たないタブは除外します。
+ * @param tabs - 検索対象のタブ一覧（`chrome.tabs.query({})` の結果）
+ * @param targetUrl - 遷移先の解決済み URL
+ * @param currentWindowId - 現在のウィンドウ ID（未取得時は undefined）
+ * @returns 最も優先度の高い一致タブ（見つからない場合は undefined）
+ */
+export function findMatchingExistingTab(
+  tabs: readonly chrome.tabs.Tab[],
+  targetUrl: string,
+  currentWindowId?: number
+): chrome.tabs.Tab | undefined {
+  const normalizedTarget = normalizeUrlForComparison(targetUrl);
+  if (!normalizedTarget) return undefined;
+
+  let bestTab: chrome.tabs.Tab | undefined;
+  let bestPriority = Number.POSITIVE_INFINITY;
+
+  for (const tab of tabs) {
+    if (typeof tab.id !== 'number') continue;
+    const tabUrl = tab.url || tab.pendingUrl;
+    if (!tabUrl) continue;
+    if (normalizeUrlForComparison(tabUrl) !== normalizedTarget) continue;
+
+    const isCurrentWindow =
+      currentWindowId !== undefined && tab.windowId === currentWindowId;
+    const isActive = Boolean(tab.active);
+    // 0: 現ウィンドウ・アクティブ, 1: 現ウィンドウ・他タブ, 2: 他ウィンドウ・アクティブ, 3: 他ウィンドウ・他タブ
+    const priority = (isCurrentWindow ? 0 : 2) + (isActive ? 0 : 1);
+
+    if (priority < bestPriority) {
+      bestPriority = priority;
+      bestTab = tab;
+      if (priority === 0) break;
+    }
+  }
+
+  return bestTab;
+}
+
+/**
+ * 指定 URL と一致する既存タブを全ウィンドウから検索し、見つかった場合はそのタブへ移動します。
+ * - 現在アクティブなタブ自身と一致した場合はリロードや再遷移を行わず true を返します。
+ * - 現在のウィンドウ内の別タブと一致した場合はそのタブをアクティブにして true を返します。
+ * - 別ウィンドウのタブと一致した場合は対象タブをアクティブ化し、そのウィンドウを前面フォーカスして true を返します。
+ * - 一致タブが見つからない場合やタブ切替に失敗した場合は false を返します（呼び出し元で通常遷移へフォールバック）。
+ * @param targetUrl - 遷移先の解決済み URL
+ * @param currentTabId - 現在のアクティブタブ ID（任意）
+ * @param currentWindowId - 現在のウィンドウ ID（任意）
+ * @returns 既存タブへの切り替え（または現在タブ一致による維持）を完了した場合は true、通常遷移が必要な場合は false
+ */
+export async function trySwitchToExistingTab(
+  targetUrl: string,
+  currentTabId?: number,
+  currentWindowId?: number
+): Promise<boolean> {
+  if (!normalizeUrlForComparison(targetUrl)) return false;
+
+  try {
+    let effectiveWindowId = currentWindowId;
+    let effectiveTabId = currentTabId;
+
+    if (effectiveWindowId === undefined) {
+      const activeTabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (activeTabs.length > 0) {
+        effectiveWindowId = activeTabs[0].windowId;
+        if (effectiveTabId === undefined) {
+          effectiveTabId = activeTabs[0].id;
+        }
+      }
+    }
+
+    const allTabs = await chrome.tabs.query({});
+    const matchedTab = findMatchingExistingTab(allTabs, targetUrl, effectiveWindowId);
+    if (!matchedTab || typeof matchedTab.id !== 'number') {
+      return false;
+    }
+
+    const isCurrentActiveTab =
+      (effectiveTabId !== undefined && matchedTab.id === effectiveTabId) ||
+      (effectiveWindowId !== undefined &&
+        matchedTab.windowId === effectiveWindowId &&
+        Boolean(matchedTab.active));
+
+    if (isCurrentActiveTab) {
+      // すでに現在アクティブなタブ自身で同じ URL が開かれている場合はリロードせず維持する
+      return true;
+    }
+
+    const needsWindowFocus =
+      typeof matchedTab.windowId === 'number' &&
+      (effectiveWindowId === undefined || matchedTab.windowId !== effectiveWindowId);
+
+    // 別ウィンドウの場合はウィンドウフォーカスでポップアップが即時閉じても切替を取りこぼさないよう先にタブをアクティブ化する
+    await chrome.tabs.update(matchedTab.id, { active: true });
+    if (needsWindowFocus && typeof matchedTab.windowId === 'number') {
+      await chrome.windows.update(matchedTab.windowId, { focused: true });
+    }
+    return true;
+  } catch (err: unknown) {
+    console.warn('既存タブの検索・切り替えに失敗したため通常遷移へフォールバックします:', err);
+    return false;
+  }
+}
+
+/**
  * 修飾キーの押下状態および設定値・現在タブ状態から、ポップアップ遷移時のタブの開き方を決定します。
  * - Shift キー併用時: 設定や現在タブにかかわらず新しいバックグラウンドタブで開きます。
  * - Cmd/Ctrl/Alt キー併用時: 設定や現在タブにかかわらず新しいフォアグラウンドタブで開きます。
@@ -150,17 +288,26 @@ export function resolvePopupTabDisposition(
 
 /**
  * ブックマークの学習スコアを更新せずに、指定された URL をタブの開き方に応じて開きます。
+ * `options.switchToExistingTab` が有効（かつバックグラウンド指定でない場合）は、
+ * 同じ URL を開いている既存タブを検索してフォーカス移動し、見つからない場合のみ通常遷移を行います。
  * ブラウザ履歴候補などスコア更新対象外の遷移で使用します。
  * @param targetUrl - 遷移先の解決済み URL
  * @param disposition - タブの開き方（現在タブ / 新規フォアグラウンド / 新規バックグラウンド）
  * @param tabId - 現在タブ更新時に使用するタブ ID（省略時は現在のアクティブタブ）
+ * @param options - 既存タブ移動に関する追加オプション（任意）
  * @returns 処理完了を示す Promise
  */
 export async function openUrlWithDisposition(
   targetUrl: string,
   disposition: TabDisposition,
-  tabId?: number
+  tabId?: number,
+  options?: NavigateUrlOptions
 ): Promise<void> {
+  if (options?.switchToExistingTab && disposition !== 'newBackgroundTab') {
+    const switched = await trySwitchToExistingTab(targetUrl, tabId, options.currentWindowId);
+    if (switched) return;
+  }
+
   switch (disposition) {
     case 'currentTab':
       if (tabId !== undefined) {
@@ -180,11 +327,13 @@ export async function openUrlWithDisposition(
 
 /**
  * 指定された URL へ遷移し、あわせて使用スコアを更新します。
+ * 既存タブへの移動が成立した場合も、通常遷移時と同様にブックマークの学習スコアを更新します。
  * @param targetUrl - 遷移先の解決済み URL
  * @param disposition - タブの開き方（現在タブ / 新規フォアグラウンド / 新規バックグラウンド）
  * @param tabId - 現在タブ更新時に使用するタブ ID（省略時は現在のアクティブタブ）
  * @param matchedTemplateUrl - スコア更新用のテンプレート URL（任意）
  * @param matchedNickname - スコア更新用のニックネーム（任意）
+ * @param options - 既存タブ移動に関する追加オプション（任意）
  * @returns 処理完了を示す Promise
  */
 export async function navigateWithDisposition(
@@ -192,10 +341,11 @@ export async function navigateWithDisposition(
   disposition: TabDisposition,
   tabId?: number,
   matchedTemplateUrl?: string,
-  matchedNickname?: string
+  matchedNickname?: string,
+  options?: NavigateUrlOptions
 ): Promise<void> {
   await updateScore(targetUrl, matchedTemplateUrl, matchedNickname);
-  await openUrlWithDisposition(targetUrl, disposition, tabId);
+  await openUrlWithDisposition(targetUrl, disposition, tabId, options);
 }
 
 /**

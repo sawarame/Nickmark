@@ -164,6 +164,33 @@
       </Card>
 
       <Card class="mb-4">
+        <template #title>{{ t('switchToExistingTabTitle') || 'Switch to Existing Tab' }}</template>
+        <template #content>
+          <div class="sync-row">
+            <div class="sync-info">
+              <div class="sync-label">
+                {{ t('switchToExistingTabLabel') || 'Switch to an already open tab' }}
+              </div>
+              <div class="sync-desc">
+                {{
+                  t('switchToExistingTabDescription') ||
+                  'When enabled, opening a bookmark or browser history item from the popup without modifier keys switches to an existing tab with the same URL instead of opening a new one (Cmd/Ctrl/Alt+Enter and Shift+Enter still open in a new tab).'
+                }}
+              </div>
+            </div>
+            <div class="toggle-container">
+              <ToggleSwitch
+                :modelValue="switchToExistingTab"
+                :disabled="isSavingSwitchToExistingTab"
+                :aria-label="t('switchToExistingTabLabel') || 'Switch to an already open tab'"
+                @update:modelValue="handleSwitchToExistingTabChange"
+              />
+            </div>
+          </div>
+        </template>
+      </Card>
+
+      <Card class="mb-4">
         <template #title>{{ t('historySearchTitle') || 'Browser History Search' }}</template>
         <template #content>
           <div class="sync-row">
@@ -344,12 +371,14 @@ import {
 import {
   BookmarkEntry,
   DEFAULT_MAX_BATCH_OPEN_TABS,
+  DEFAULT_SWITCH_TO_EXISTING_TAB,
   DEFAULT_THEME_COLOR,
   ENABLED_PRESETS_STORAGE_KEY,
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
   PresetDefinition,
   PresetId,
+  SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
   THEME_COLOR_STORAGE_KEY,
   ThemeColor
 } from './shared/types';
@@ -371,23 +400,28 @@ import {
   getOpenInNewTab,
   getSaveErrorMessage,
   getStorageDataWithTimestamp,
+  getSwitchToExistingTab,
   getSyncEnabled,
   getThemeColor,
   isOverQuota,
   loadEnabledPresetsFromStorage,
   loadOpenInCurrentIfNewTabFromStorage,
   loadOpenInNewTabFromStorage,
+  loadSwitchToExistingTabFromStorage,
   loadThemeColorFromStorage,
+  resolveBooleanSettingValue,
   saveBookmarksData,
   saveEnabledPresetsToStorage,
   saveOpenInCurrentIfNewTabToStorage,
   saveOpenInNewTabToStorage,
+  saveSwitchToExistingTabToStorage,
   saveThemeColorToStorage,
   setEnabledPresetIds,
   setHistorySearchEnabled,
   setMaxBatchOpenTabs,
   setOpenInCurrentIfNewTab,
   setOpenInNewTab,
+  setSwitchToExistingTab,
   setSyncEnabled,
   setThemeColor
 } from './shared/storage';
@@ -405,6 +439,8 @@ const openInNewTab = ref(false);
 const isSavingOpenInNewTab = ref(false);
 const openInCurrentIfNewTab = ref(false);
 const isSavingOpenInCurrentIfNewTab = ref(false);
+const switchToExistingTab = ref(DEFAULT_SWITCH_TO_EXISTING_TAB);
+const isSavingSwitchToExistingTab = ref(false);
 const historySearchEnabled = ref(false);
 const isRequestingHistoryPermission = ref(false);
 const enabledPresetIds = ref<PresetId[]>([]);
@@ -470,8 +506,8 @@ let pendingSaveMaxBatchPromise: Promise<void> | null = null;
 const showMigrationDialog = ref(false);
 const migrationType = ref<'enable' | 'disable'>('enable');
 const migrationMessage = ref('');
-const localInfo = ref<{ bookmarks: Record<string, BookmarkEntry[]>; lastUpdated: number; presets: PresetId[]; openInNewTab: boolean; openInCurrentIfNewTab: boolean; themeColor: ThemeColor } | null>(null);
-const syncInfo = ref<{ bookmarks: Record<string, BookmarkEntry[]>; lastUpdated: number; presets: PresetId[]; openInNewTab: boolean; openInCurrentIfNewTab: boolean; themeColor: ThemeColor } | null>(null);
+const localInfo = ref<{ bookmarks: Record<string, BookmarkEntry[]>; lastUpdated: number; presets: PresetId[]; openInNewTab: boolean; openInCurrentIfNewTab: boolean; switchToExistingTab: boolean; themeColor: ThemeColor } | null>(null);
+const syncInfo = ref<{ bookmarks: Record<string, BookmarkEntry[]>; lastUpdated: number; presets: PresetId[]; openInNewTab: boolean; openInCurrentIfNewTab: boolean; switchToExistingTab: boolean; themeColor: ThemeColor } | null>(null);
 
 /**
  * 言語選択ドロップダウンに表示する選択肢一覧を算出します。
@@ -507,6 +543,7 @@ const loadSettings = async (): Promise<void> => {
   lastSavedMaxBatchOpenTabs = loadedLimit;
   openInNewTab.value = await getOpenInNewTab(true);
   openInCurrentIfNewTab.value = await getOpenInCurrentIfNewTab(true);
+  switchToExistingTab.value = await getSwitchToExistingTab(true);
   historySearchEnabled.value = await getEffectiveHistorySearchEnabled();
   enabledPresetIds.value = await getEnabledPresetIds(true);
   isLoaded.value = true;
@@ -664,6 +701,12 @@ const handleStorageChanged = async (
   if (changes[OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY]) {
     openInCurrentIfNewTab.value = Boolean(changes[OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY].newValue);
   }
+  if (changes[SWITCH_TO_EXISTING_TAB_STORAGE_KEY]) {
+    switchToExistingTab.value = resolveBooleanSettingValue(
+      changes[SWITCH_TO_EXISTING_TAB_STORAGE_KEY].newValue,
+      DEFAULT_SWITCH_TO_EXISTING_TAB
+    );
+  }
   if (changes[THEME_COLOR_STORAGE_KEY]) {
     const nextColor = parseValidThemeColor(changes[THEME_COLOR_STORAGE_KEY].newValue);
     selectedThemeColor.value = nextColor;
@@ -732,6 +775,20 @@ const handleOpenInCurrentIfNewTabChange = async (nextValue: boolean): Promise<vo
     isSavingOpenInCurrentIfNewTab,
     nextValue,
     setOpenInCurrentIfNewTab
+  );
+};
+
+/**
+ * 「すでに開いているタブへ移動する」トグルの変更を捕捉し、ストレージへ保存します。
+ * @param nextValue - 切り替え後の設定値
+ * @returns 処理完了を示す Promise
+ */
+const handleSwitchToExistingTabChange = async (nextValue: boolean): Promise<void> => {
+  await saveBooleanSettingToggle(
+    switchToExistingTab,
+    isSavingSwitchToExistingTab,
+    nextValue,
+    setSwitchToExistingTab
   );
 };
 
@@ -968,12 +1025,13 @@ const saveLanguage = async (): Promise<void> => {
 };
 
 /**
- * 同期設定の更新および必要に応じてブックマーク・プリセット・別タブ開き方・テーマカラー設定のデータ保存を行い、失敗時は元の設定へロールバックします。
+ * 同期設定の更新および必要に応じてブックマーク・プリセット・タブ開き方・既存タブ移動・テーマカラー設定のデータ保存を行い、失敗時は元の設定へロールバックします。
  * @param targetEnabled - 切り替え後の同期設定（true: 有効、false: 無効）
  * @param bookmarksToSave - 切り替え先にコピー保存するブックマークデータ（省略時は設定変更のみ）
  * @param presetsToSave - 切り替え先にコピー保存するプリセット ID 配列（省略時は移行先既存値を維持）
  * @param openInNewTabToSave - 切り替え先にコピー保存する「デフォルトで別タブで開く」設定（省略時は移行先既存値を維持）
  * @param openInCurrentIfNewTabToSave - 切り替え先にコピー保存する「“新しいタブ”のときはそのタブで開く」設定（省略時は移行先既存値を維持）
+ * @param switchToExistingTabToSave - 切り替え先にコピー保存する「すでに開いているタブへ移動する」設定（省略時は移行先既存値を維持）
  * @param themeColorToSave - 切り替え先にコピー保存するテーマカラー設定（省略時は移行先既存値を維持）
  * @param successNotice - 成功時のトースト通知設定
  * @param errorSummary - 失敗時のトースト見出し
@@ -986,6 +1044,7 @@ const applySyncTransition = async (
   presetsToSave: PresetId[] | null,
   openInNewTabToSave: boolean | null,
   openInCurrentIfNewTabToSave: boolean | null,
+  switchToExistingTabToSave: boolean | null,
   themeColorToSave: ThemeColor | null,
   successNotice: { severity: 'success' | 'info'; summary: string; detail: string },
   errorSummary: string,
@@ -1017,6 +1076,13 @@ const applySyncTransition = async (
       const cloudOpenInCurrentIfNewTab = await loadOpenInCurrentIfNewTabFromStorage('sync');
       await saveOpenInCurrentIfNewTabToStorage('local', cloudOpenInCurrentIfNewTab);
     }
+    if (switchToExistingTabToSave !== null) {
+      await setSwitchToExistingTab(switchToExistingTabToSave);
+    } else if (targetEnabled) {
+      // クラウド側の既存データを採用して同期を有効化した場合は、既存タブ移動設定もローカルへミラーする
+      const cloudSwitchToExistingTab = await loadSwitchToExistingTabFromStorage('sync');
+      await saveSwitchToExistingTabToStorage('local', cloudSwitchToExistingTab);
+    }
     if (themeColorToSave !== null) {
       await setThemeColor(themeColorToSave);
     } else if (targetEnabled) {
@@ -1028,6 +1094,7 @@ const applySyncTransition = async (
     enabledPresetIds.value = await getEnabledPresetIds(true);
     openInNewTab.value = await getOpenInNewTab(true);
     openInCurrentIfNewTab.value = await getOpenInCurrentIfNewTab(true);
+    switchToExistingTab.value = await getSwitchToExistingTab(true);
     const syncedThemeColor = await getThemeColor(true);
     selectedThemeColor.value = syncedThemeColor;
     applyThemeColor(syncedThemeColor);
@@ -1038,6 +1105,7 @@ const applySyncTransition = async (
     enabledPresetIds.value = await getEnabledPresetIds(true);
     openInNewTab.value = await getOpenInNewTab(true);
     openInCurrentIfNewTab.value = await getOpenInCurrentIfNewTab(true);
+    switchToExistingTab.value = await getSwitchToExistingTab(true);
     const restoredThemeColor = await getThemeColor(true);
     selectedThemeColor.value = restoredThemeColor;
     applyThemeColor(restoredThemeColor);
@@ -1067,11 +1135,19 @@ const handleToggleRequest = (): void => {
  * @returns 処理完了を示す Promise
  */
 const handleSyncToggle = async (newValue: boolean): Promise<void> => {
-  const [local, localPresets, localOpenInNewTab, localOpenInCurrentIfNewTab, localThemeColor] = await Promise.all([
+  const [
+    local,
+    localPresets,
+    localOpenInNewTab,
+    localOpenInCurrentIfNewTab,
+    localSwitchToExistingTab,
+    localThemeColor
+  ] = await Promise.all([
     getStorageDataWithTimestamp('local'),
     loadEnabledPresetsFromStorage('local'),
     loadOpenInNewTabFromStorage('local'),
     loadOpenInCurrentIfNewTabFromStorage('local'),
+    loadSwitchToExistingTabFromStorage('local'),
     loadThemeColorFromStorage('local')
   ]);
 
@@ -1088,11 +1164,19 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       return;
     }
 
-    const [sync, syncPresets, syncOpenInNewTab, syncOpenInCurrentIfNewTab, syncThemeColor] = await Promise.all([
+    const [
+      sync,
+      syncPresets,
+      syncOpenInNewTab,
+      syncOpenInCurrentIfNewTab,
+      syncSwitchToExistingTab,
+      syncThemeColor
+    ] = await Promise.all([
       getStorageDataWithTimestamp('sync'),
       loadEnabledPresetsFromStorage('sync'),
       loadOpenInNewTabFromStorage('sync'),
       loadOpenInCurrentIfNewTabFromStorage('sync'),
+      loadSwitchToExistingTabFromStorage('sync'),
       loadThemeColorFromStorage('sync')
     ]);
     if (
@@ -1100,6 +1184,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       syncPresets.length > 0 ||
       syncOpenInNewTab ||
       syncOpenInCurrentIfNewTab ||
+      syncSwitchToExistingTab !== DEFAULT_SWITCH_TO_EXISTING_TAB ||
       syncThemeColor !== DEFAULT_THEME_COLOR
     ) {
       migrationType.value = 'enable';
@@ -1111,6 +1196,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
         presets: localPresets,
         openInNewTab: localOpenInNewTab,
         openInCurrentIfNewTab: localOpenInCurrentIfNewTab,
+        switchToExistingTab: localSwitchToExistingTab,
         themeColor: localThemeColor
       };
       syncInfo.value = {
@@ -1118,6 +1204,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
         presets: syncPresets,
         openInNewTab: syncOpenInNewTab,
         openInCurrentIfNewTab: syncOpenInCurrentIfNewTab,
+        switchToExistingTab: syncSwitchToExistingTab,
         themeColor: syncThemeColor
       };
       showMigrationDialog.value = true;
@@ -1130,6 +1217,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       localPresets,
       localOpenInNewTab,
       localOpenInCurrentIfNewTab,
+      localSwitchToExistingTab,
       localThemeColor,
       {
         severity: 'success',
@@ -1142,11 +1230,19 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
     return;
   }
 
-  const [sync, syncPresets, syncOpenInNewTab, syncOpenInCurrentIfNewTab, syncThemeColor] = await Promise.all([
+  const [
+    sync,
+    syncPresets,
+    syncOpenInNewTab,
+    syncOpenInCurrentIfNewTab,
+    syncSwitchToExistingTab,
+    syncThemeColor
+  ] = await Promise.all([
     getStorageDataWithTimestamp('sync'),
     loadEnabledPresetsFromStorage('sync'),
     loadOpenInNewTabFromStorage('sync'),
     loadOpenInCurrentIfNewTabFromStorage('sync'),
+    loadSwitchToExistingTabFromStorage('sync'),
     loadThemeColorFromStorage('sync')
   ]);
   if (
@@ -1154,6 +1250,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
     localPresets.length > 0 ||
     localOpenInNewTab ||
     localOpenInCurrentIfNewTab ||
+    localSwitchToExistingTab !== DEFAULT_SWITCH_TO_EXISTING_TAB ||
     localThemeColor !== DEFAULT_THEME_COLOR
   ) {
     migrationType.value = 'disable';
@@ -1165,6 +1262,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       presets: localPresets,
       openInNewTab: localOpenInNewTab,
       openInCurrentIfNewTab: localOpenInCurrentIfNewTab,
+      switchToExistingTab: localSwitchToExistingTab,
       themeColor: localThemeColor
     };
     syncInfo.value = {
@@ -1172,6 +1270,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       presets: syncPresets,
       openInNewTab: syncOpenInNewTab,
       openInCurrentIfNewTab: syncOpenInCurrentIfNewTab,
+      switchToExistingTab: syncSwitchToExistingTab,
       themeColor: syncThemeColor
     };
     showMigrationDialog.value = true;
@@ -1184,6 +1283,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
     syncPresets,
     syncOpenInNewTab,
     syncOpenInCurrentIfNewTab,
+    syncSwitchToExistingTab,
     syncThemeColor,
     {
       severity: 'info',
@@ -1213,6 +1313,9 @@ const performMigration = async (): Promise<void> => {
   const sourceOpenInCurrentIfNewTab = isEnabling
     ? localInfo.value?.openInCurrentIfNewTab ?? null
     : syncInfo.value?.openInCurrentIfNewTab ?? null;
+  const sourceSwitchToExistingTab = isEnabling
+    ? localInfo.value?.switchToExistingTab ?? null
+    : syncInfo.value?.switchToExistingTab ?? null;
   const sourceThemeColor = isEnabling
     ? localInfo.value?.themeColor ?? null
     : syncInfo.value?.themeColor ?? null;
@@ -1223,6 +1326,7 @@ const performMigration = async (): Promise<void> => {
     sourcePresets,
     sourceOpenInNewTab,
     sourceOpenInCurrentIfNewTab,
+    sourceSwitchToExistingTab,
     sourceThemeColor,
     {
       severity: 'success',
@@ -1250,6 +1354,7 @@ const useExistingSyncData = async (): Promise<void> => {
     null,
     null,
     null,
+    null,
     {
       severity: 'success',
       summary: 'Sync Enabled',
@@ -1268,6 +1373,7 @@ const useExistingSyncData = async (): Promise<void> => {
 const keepExistingLocalData = async (): Promise<void> => {
   await applySyncTransition(
     false,
+    null,
     null,
     null,
     null,

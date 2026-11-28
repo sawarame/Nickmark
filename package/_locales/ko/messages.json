@@ -713,5 +713,14 @@
   },
   "themeColorRose": {
     "message": "로즈"
+  },
+  "switchToExistingTabTitle": {
+    "message": "열려 있는 탭으로 이동"
+  },
+  "switchToExistingTabLabel": {
+    "message": "이미 열려 있는 같은 URL 탭으로 이동"
+  },
+  "switchToExistingTabDescription": {
+    "message": "활성화하면 팝업에서 보조 키 없이 북마크나 브라우저 방문 기록을 열 때 같은 URL이 이미 열려 있는 탭이 있으면 새로 열지 않고 해당 탭으로 이동합니다(Cmd/Ctrl/Alt+Enter 및 Shift+Enter는 계속 새 탭에서 열립니다)."
   }
 }

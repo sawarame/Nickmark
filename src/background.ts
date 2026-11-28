@@ -4,6 +4,7 @@ import {
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
   RuntimeMessage,
+  SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
   SYNC_KEY_PREFIX,
   THEME_COLOR_STORAGE_KEY
 } from './shared/types';
@@ -13,6 +14,7 @@ import {
   clearEnabledPresetsCache,
   clearOpenInCurrentIfNewTabCache,
   clearOpenInNewTabCache,
+  clearSwitchToExistingTabCache,
   clearThemeColorCache,
   getSyncEnabled,
   loadBookmarksData,
@@ -22,6 +24,7 @@ import {
   updateMaxBatchOpenTabsCache,
   updateOpenInCurrentIfNewTabCache,
   updateOpenInNewTabCache,
+  updateSwitchToExistingTabCache,
   updateSyncEnabledCache,
   updateThemeColorCache
 } from './shared/storage';
@@ -66,6 +69,7 @@ if (typeof window === 'undefined') {
         clearEnabledPresetsCache();
         clearOpenInNewTabCache();
         clearOpenInCurrentIfNewTabCache();
+        clearSwitchToExistingTabCache();
         clearThemeColorCache();
       }
       if (changes.maxBatchOpenTabs) {
@@ -92,6 +96,9 @@ if (typeof window === 'undefined') {
       }
       if (changes[OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY]) {
         updateOpenInCurrentIfNewTabCache(changes[OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY].newValue);
+      }
+      if (changes[SWITCH_TO_EXISTING_TAB_STORAGE_KEY]) {
+        updateSwitchToExistingTabCache(changes[SWITCH_TO_EXISTING_TAB_STORAGE_KEY].newValue);
       }
       if (changes[THEME_COLOR_STORAGE_KEY]) {
         updateThemeColorCache(changes[THEME_COLOR_STORAGE_KEY].newValue);
