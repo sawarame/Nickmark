@@ -740,5 +740,23 @@
   },
   "openTabSearchDescription": {
     "message": "有効にすると、ポップアップの検索候補でブックマークとブラウザ履歴の間に一致する開いているタブを表示し、選択してそのまま切り替えられます。"
+  },
+  "openNickmarkOnNewTabTitle": {
+    "message": "新しいタブ"
+  },
+  "openNickmarkOnNewTabLabel": {
+    "message": "新しいタブで Nickmark を開く"
+  },
+  "openNickmarkOnNewTabDescription": {
+    "message": "有効にすると、新しいタブを開いた際に自動で Nickmark の検索ページへ移動し、そのままブックマーク・開いているタブ・履歴を検索できます。"
+  },
+  "newTabPageTitle": {
+    "message": "新しいタブ - Nickmark"
+  },
+  "newTabAddCurrentTabNotSupported": {
+    "message": "新しいタブページ自身はブックマーク登録できません。URL を直接指定してください（例: :add dev https://example.com）。"
+  },
+  "newTabBookmarkletNotSupported": {
+    "message": "新しいタブページ上ではブックマークレットを実行できません。対象ページ上でポップアップから実行してください。"
   }
 }

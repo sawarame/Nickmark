@@ -3,6 +3,7 @@ import {
   ENABLED_PRESETS_STORAGE_KEY,
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
+  OPEN_NICKMARK_ON_NEW_TAB_STORAGE_KEY,
   OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
   RuntimeMessage,
   SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
@@ -15,6 +16,7 @@ import {
   clearEnabledPresetsCache,
   clearOpenInCurrentIfNewTabCache,
   clearOpenInNewTabCache,
+  clearOpenNickmarkOnNewTabCache,
   clearOpenTabSearchEnabledCache,
   clearSwitchToExistingTabCache,
   clearThemeColorCache,
@@ -26,12 +28,18 @@ import {
   updateMaxBatchOpenTabsCache,
   updateOpenInCurrentIfNewTabCache,
   updateOpenInNewTabCache,
+  updateOpenNickmarkOnNewTabCache,
   updateOpenTabSearchEnabledCache,
   updateSwitchToExistingTabCache,
   updateSyncEnabledCache,
   updateThemeColorCache
 } from './shared/storage';
 import { executeBookmarklet } from './shared/commands';
+import {
+  handleNewTabCreated,
+  handleNewTabUpdated,
+  handleTabRemoved
+} from './shared/newTab';
 
 // 共有型・定数・ユーティリティ・ストレージ・コマンド操作関数をバックグラウンドモジュールからも再エクスポート
 export * from './shared/types';
@@ -44,6 +52,7 @@ export * from './shared/theme';
 export * from './shared/storage';
 export * from './shared/search';
 export * from './shared/openTabs';
+export * from './shared/newTab';
 export * from './shared/commands';
 
 // バックグラウンドの Service Worker 環境でのみ初期化とリスナー登録を行う
@@ -75,6 +84,7 @@ if (typeof window === 'undefined') {
         clearOpenInCurrentIfNewTabCache();
         clearSwitchToExistingTabCache();
         clearOpenTabSearchEnabledCache();
+        clearOpenNickmarkOnNewTabCache();
         clearThemeColorCache();
       }
       if (changes.maxBatchOpenTabs) {
@@ -108,10 +118,26 @@ if (typeof window === 'undefined') {
       if (changes[OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY]) {
         updateOpenTabSearchEnabledCache(changes[OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY].newValue);
       }
+      if (changes[OPEN_NICKMARK_ON_NEW_TAB_STORAGE_KEY]) {
+        updateOpenNickmarkOnNewTabCache(changes[OPEN_NICKMARK_ON_NEW_TAB_STORAGE_KEY].newValue);
+      }
       if (changes[THEME_COLOR_STORAGE_KEY]) {
         updateThemeColorCache(changes[THEME_COLOR_STORAGE_KEY].newValue);
       }
     }
+  });
+
+  // オプトイン設定が有効な場合、ブラウザ標準の新しいタブを Nickmark 検索ページへ自動遷移する
+  chrome.tabs.onCreated.addListener(tab => {
+    void handleNewTabCreated(tab);
+  });
+
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    void handleNewTabUpdated(tabId, changeInfo, tab);
+  });
+
+  chrome.tabs.onRemoved.addListener(tabId => {
+    handleTabRemoved(tabId);
   });
 
   // 拡張機能のインストール・更新時にコンテキストメニューを作成する

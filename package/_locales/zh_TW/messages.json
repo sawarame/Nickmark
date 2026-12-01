@@ -740,5 +740,23 @@
   },
   "openTabSearchDescription": {
     "message": "啟用後，在命令面板搜尋結果中會在書籤與瀏覽紀錄之間顯示符合的已開啟分頁，選擇即可直接切換。"
+  },
+  "openNickmarkOnNewTabTitle": {
+    "message": "新分頁"
+  },
+  "openNickmarkOnNewTabLabel": {
+    "message": "在新分頁中開啟 Nickmark"
+  },
+  "openNickmarkOnNewTabDescription": {
+    "message": "啟用後，開啟新分頁時會自動跳轉至 Nickmark 搜尋頁面，方便直接搜尋書籤、已開啟分頁與瀏覽紀錄。"
+  },
+  "newTabPageTitle": {
+    "message": "新分頁 - Nickmark"
+  },
+  "newTabAddCurrentTabNotSupported": {
+    "message": "無法將新分頁本身加入書籤。請直接指定 URL（例如: :add dev https://example.com）。"
+  },
+  "newTabBookmarkletNotSupported": {
+    "message": "無法在新分頁上執行小書籤。請在目標頁面透過命令面板彈出視窗執行。"
   }
 }

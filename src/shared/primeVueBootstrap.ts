@@ -17,6 +17,8 @@ export interface PrimeVueRootBootstrapOptions {
   plugins?: Plugin[];
   /** Tooltip ディレクティブを登録するかどうか（既定: true） */
   useTooltip?: boolean;
+  /** ルートコンポーネントへ渡すプロパティオブジェクト（任意） */
+  rootProps?: Record<string, unknown>;
 }
 
 /**
@@ -69,7 +71,7 @@ export function mountPrimeVueRootApp(
   preset: object,
   options: PrimeVueRootBootstrapOptions = {}
 ): void {
-  const app = createApp(rootComponent);
+  const app = createApp(rootComponent, options.rootProps);
 
   app.use(PrimeVue, {
     theme: {

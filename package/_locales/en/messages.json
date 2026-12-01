@@ -740,5 +740,23 @@
   },
   "openTabSearchDescription": {
     "message": "When enabled, matching open tabs are shown between bookmarks and browser history in the popup, allowing you to switch directly to them."
+  },
+  "openNickmarkOnNewTabTitle": {
+    "message": "New Tab Page"
+  },
+  "openNickmarkOnNewTabLabel": {
+    "message": "Open Nickmark on New Tab"
+  },
+  "openNickmarkOnNewTabDescription": {
+    "message": "When enabled, opening a new tab automatically navigates to Nickmark search so you can jump straight to bookmarks, open tabs, and history."
+  },
+  "newTabPageTitle": {
+    "message": "New Tab - Nickmark"
+  },
+  "newTabAddCurrentTabNotSupported": {
+    "message": "The New Tab page itself cannot be bookmarked. Specify a URL directly (e.g., :add dev https://example.com)."
+  },
+  "newTabBookmarkletNotSupported": {
+    "message": "Bookmarklets cannot be executed on the New Tab page. Please run them from the popup on the target page."
   }
 }

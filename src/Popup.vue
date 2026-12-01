@@ -1,9 +1,26 @@
 <template>
   <div
-    class="palette-container"
+    class="palette-root"
+    :class="{ 'is-newtab-mode': isNewTabMode }"
     @keydown="handleGlobalKeyDown"
     @mousemove.capture="handleContainerMouseMove"
   >
+    <!-- 新しいタブモード時のみページ上部に控えめなブランドヘッダーを表示する -->
+    <div v-if="isNewTabMode" class="newtab-brand-header">
+      <img
+        v-if="brandIconUrl"
+        :src="brandIconUrl"
+        class="newtab-brand-icon"
+        alt=""
+        aria-hidden="true"
+      />
+      <span class="newtab-brand-name">{{ tr('extensionName') || 'Nickmark' }}</span>
+    </div>
+
+    <div
+      class="palette-container"
+      :class="{ 'is-newtab-card': isNewTabMode }"
+    >
     <!-- 検索入力ヘッダーエリア -->
     <div class="palette-search-bar">
       <!-- コマンド入力モード時は >_ アイコン、通常検索時は虫眼鏡アイコンを表示する -->
@@ -229,6 +246,7 @@
       </div>
       <i class="pi pi-refresh tips-next-icon" aria-hidden="true" />
     </div>
+    </div>
   </div>
 </template>
 
@@ -253,6 +271,7 @@ import {
   PresetId,
   RuntimeMessage,
   SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
+  SYNC_KEY_PREFIX,
   TabDisposition,
   THEME_COLOR_STORAGE_KEY,
   TipEntry
@@ -306,6 +325,40 @@ import { isChromeNewTab, isCommandPrefixQuery, isRestrictedTabUrl } from './shar
 
 // 連続入力時の履歴検索過多を抑えるデバウンス待機時間（ミリ秒）
 const HISTORY_SEARCH_DEBOUNCE_MS = 80;
+
+/**
+ * コンポーネントの動作モード定義（ポップアップ / 新しいタブ検索ページ）
+ */
+const props = withDefaults(
+  defineProps<{
+    /** 表示モード（既定: 'popup'） */
+    mode?: 'popup' | 'newtab';
+  }>(),
+  {
+    mode: 'popup'
+  }
+);
+
+/**
+ * 新しいタブ検索ページ（`newtab.html`）として動作しているかどうかを返します。
+ * @returns 新しいタブモードの場合は true
+ */
+const isNewTabMode = computed((): boolean => props.mode === 'newtab');
+
+/**
+ * 新しいタブヘッダーに表示する拡張機能アイコン画像の URL を取得します。
+ * @returns アイコン画像 URL（取得不可時は空文字）
+ */
+const brandIconUrl = computed((): string => {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
+      return chrome.runtime.getURL('icons/icon48.png');
+    }
+  } catch {
+    // 拡張機能コンテキスト外では空文字を返す
+  }
+  return '';
+});
 
 /**
  * ポップアップ内フィードバック通知の状態インターフェース
@@ -492,7 +545,7 @@ const shouldShowList = computed((): boolean => {
  * @returns 既登録通知メッセージ文字列（未該当時は null）
  */
 const alreadyBookmarkedNotice = computed((): string | null => {
-  if (!shouldShowList.value) return null;
+  if (isNewTabMode.value || !shouldShowList.value) return null;
 
   const firstToken = query.value.trimStart().split(/\s+/)[0] || '';
   if (firstToken.length < 2) return null;
@@ -683,6 +736,33 @@ const closePopup = (): void => {
 };
 
 /**
+ * 現在の動作コンテキスト（ポップアップまたは新しいタブページ）を閉じます。
+ * 新しいタブモードでは対象タブ ID 指定の `chrome.tabs.remove` を優先して確実にタブを閉じます。
+ * @returns 処理完了を示す Promise
+ */
+const closeCurrentContext = async (): Promise<void> => {
+  clearFeedbackDismissTimer();
+  if (isNewTabMode.value && currentTab.value?.id !== undefined) {
+    try {
+      await chrome.tabs.remove(currentTab.value.id);
+      return;
+    } catch {
+      // タブが既に閉じられている場合等はフォールバックへ進む
+    }
+  }
+  window.close();
+};
+
+/**
+ * 新しいタブモード時にドキュメントタイトルを現在言語に合わせて更新します。
+ * @returns なし
+ */
+const updateNewTabDocumentTitle = (): void => {
+  if (!isNewTabMode.value || typeof document === 'undefined') return;
+  document.title = tr('newTabPageTitle') || 'New Tab - Nickmark';
+};
+
+/**
  * 検索入力欄へフォーカスを移動します。
  * 既に DOM 要素が存在する場合は nextTick を待たずに同期的にフォーカスを適用します。
  * @returns フォーカス適用後の Promise
@@ -749,24 +829,37 @@ const cycleTip = async (): Promise<void> => {
 };
 
 /**
- * ブックマーク一覧画面（管理画面）を開き、ポップアップを閉じます。
- * @returns なし
+ * ブックマーク一覧画面（管理画面）を開きます。
+ * ポップアップモードではポップアップを閉じ、新しいタブモードでは既存の一覧タブ再利用後に新しいタブを閉じます。
+ * @returns 処理完了を示す Promise
  */
-const openOptions = (): void => {
+const openOptions = async (): Promise<void> => {
   if (chrome.runtime.openOptionsPage) {
-    chrome.runtime.openOptionsPage();
-  } else {
-    chrome.tabs.create({ url: chrome.runtime.getURL('list.html') });
+    await chrome.runtime.openOptionsPage();
+    await closeCurrentContext();
+    return;
   }
+  const listUrl = chrome.runtime.getURL('list.html');
+  if (isNewTabMode.value && currentTab.value?.id !== undefined) {
+    await chrome.tabs.update(currentTab.value.id, { url: listUrl });
+    return;
+  }
+  await chrome.tabs.create({ url: listUrl });
   closePopup();
 };
 
 /**
- * 設定画面を開き、ポップアップを閉じます。
- * @returns なし
+ * 設定画面を開きます。
+ * 新しいタブモードでは現在のタブで直接遷移し、ポップアップモードでは新規タブで開いてポップアップを閉じます。
+ * @returns 処理完了を示す Promise
  */
-const openPreferences = (): void => {
-  chrome.tabs.create({ url: chrome.runtime.getURL('preferences.html') });
+const openPreferences = async (): Promise<void> => {
+  const prefsUrl = chrome.runtime.getURL('preferences.html');
+  if (isNewTabMode.value && currentTab.value?.id !== undefined) {
+    await chrome.tabs.update(currentTab.value.id, { url: prefsUrl });
+    return;
+  }
+  await chrome.tabs.create({ url: prefsUrl });
   closePopup();
 };
 
@@ -808,13 +901,14 @@ const applyTabCompletion = (): void => {
 
 /**
  * キーボードまたはマウスイベントの修飾キーと設定値からタブの開き方（disposition）を判定します。
+ * 新しいタブモードでは修飾キーなしの場合、`openInNewTab` 設定にかかわらず現在のタブで遷移します。
  * @param event - KeyboardEvent または MouseEvent
  * @returns タブの開き方
  */
 const getDispositionFromEvent = (event: KeyboardEvent | MouseEvent): TabDisposition => {
   return resolvePopupTabDisposition(
     event,
-    openInNewTabByDefault.value,
+    isNewTabMode.value ? false : openInNewTabByDefault.value,
     openInCurrentIfNewTab.value,
     isChromeNewTab(currentTab.value)
   );
@@ -840,11 +934,13 @@ const showSuccessFeedback = (message: string): void => {
  * @returns 処理完了を示す Promise
  */
 const runCommandInPopup = async (commandText: string): Promise<void> => {
-  const result = await executeNickmarkCommand(commandText, currentTab.value);
+  const result = await executeNickmarkCommand(commandText, currentTab.value, {
+    isNewTabPage: isNewTabMode.value
+  });
 
   switch (result.outcome) {
     case 'executed_close':
-      closePopup();
+      await closeCurrentContext();
       break;
     case 'executed_keep_open':
       await focusSearchInput();
@@ -1112,7 +1208,7 @@ const executeItem = async (
     };
 
     if (item.kind === 'bookmark') {
-      await navigateWithDisposition(
+      const switchedToExistingTab = await navigateWithDisposition(
         item.executeValue,
         disposition,
         currentTab.value?.id,
@@ -1120,7 +1216,13 @@ const executeItem = async (
         item.matchTarget?.nickname,
         navigationOptions
       );
-      if (disposition === 'newBackgroundTab') {
+      if (isNewTabMode.value) {
+        if (switchedToExistingTab) {
+          await closeCurrentContext();
+        } else if (disposition === 'newBackgroundTab') {
+          await focusSearchInput();
+        }
+      } else if (disposition === 'newBackgroundTab') {
         await focusSearchInput();
       } else {
         closePopup();
@@ -1142,7 +1244,7 @@ const executeItem = async (
 
       try {
         await activateTabById(item.tabId, item.windowId, currentTab.value?.windowId);
-        closePopup();
+        await closeCurrentContext();
       } catch (err: unknown) {
         console.warn('開いているタブへの切り替えに失敗しました:', err);
         // すでに閉じられたタブをスナップショットから除外して候補一覧を最新化する
@@ -1159,13 +1261,19 @@ const executeItem = async (
     }
 
     if (item.kind === 'history') {
-      await openUrlWithDisposition(
+      const switchedToExistingTab = await openUrlWithDisposition(
         item.executeValue,
         disposition,
         currentTab.value?.id,
         navigationOptions
       );
-      if (disposition === 'newBackgroundTab') {
+      if (isNewTabMode.value) {
+        if (switchedToExistingTab) {
+          await closeCurrentContext();
+        } else if (disposition === 'newBackgroundTab') {
+          await focusSearchInput();
+        }
+      } else if (disposition === 'newBackgroundTab') {
         await focusSearchInput();
       } else {
         closePopup();
@@ -1174,6 +1282,17 @@ const executeItem = async (
     }
 
     if (item.kind === 'bookmarklet') {
+      if (isNewTabMode.value) {
+        feedback.value = {
+          severity: 'error',
+          message:
+            tr('newTabBookmarkletNotSupported') ||
+            '新しいタブページ上ではブックマークレットを実行できません。対象ページ上でポップアップから実行してください。'
+        };
+        await focusSearchInput();
+        return;
+      }
+
       if (isPresetMdlinkUrl(item.executeValue)) {
         await executeClipboardPresetInPopup(item, 'mdlink');
         return;
@@ -1363,6 +1482,14 @@ const handleGlobalKeyDown = (event: KeyboardEvent): void => {
 
   if (event.key === 'Escape') {
     event.preventDefault();
+    if (isNewTabMode.value) {
+      clearFeedbackDismissTimer();
+      feedback.value = null;
+      query.value = '';
+      selectedIndex.value = 0;
+      void focusSearchInput();
+      return;
+    }
     closePopup();
   }
 };
@@ -1381,6 +1508,19 @@ const handlePopupStorageChanged = async (
     await initI18n(changes.language.newValue ?? null);
     i18nReady.value = true;
     i18nVersion.value += 1;
+    updateNewTabDocumentTitle();
+  }
+  if (
+    isNewTabMode.value &&
+    (changes.bookmarks ||
+      changes.isSyncEnabled ||
+      Object.keys(changes).some(k => k.startsWith(SYNC_KEY_PREFIX)))
+  ) {
+    try {
+      bookmarksSnapshot.value = await loadBookmarksData(true);
+    } catch (err: unknown) {
+      console.warn('ブックマークデータの再読み込みに失敗しました:', err);
+    }
   }
   if (changes[ENABLED_PRESETS_STORAGE_KEY] || changes.isSyncEnabled) {
     enabledPresetIds.value = await getEnabledPresetIds(true);
@@ -1404,6 +1544,37 @@ const handlePopupStorageChanged = async (
 };
 
 /**
+ * 全ウィンドウの開いているタブ一覧スナップショットを再取得します。
+ * 新しいタブページを長時間開いたまま別タブから戻った際にも最新状態を反映するために使用します。
+ * @returns 再取得完了を示す Promise
+ */
+const refreshOpenTabsSnapshot = async (): Promise<void> => {
+  try {
+    openTabsSnapshot.value = await chrome.tabs.query({});
+  } catch (err: unknown) {
+    console.warn('開いているタブ一覧の再取得に失敗しました:', err);
+  }
+};
+
+/**
+ * 新しいタブページへフォーカスや表示が戻った際、タブ一覧を更新して検索欄へフォーカスを戻します。
+ * @returns なし
+ */
+const handleNewTabWindowFocus = (): void => {
+  if (!isNewTabMode.value) return;
+  void refreshOpenTabsSnapshot();
+};
+
+/**
+ * 新しいタブページの可視状態が復帰した際、開いているタブ一覧を最新化します。
+ * @returns なし
+ */
+const handleNewTabVisibilityChange = (): void => {
+  if (!isNewTabMode.value || document.visibilityState !== 'visible') return;
+  void refreshOpenTabsSnapshot();
+};
+
+/**
  * 初期化処理: 即時入力フォーカスを行ったうえで、ストレージデータ・アクティブタブ情報・多言語設定を
  * 最小限の IPC で並列読み込みして反映します。
  * @returns 初期化完了を示す Promise
@@ -1412,8 +1583,12 @@ onMounted(async (): Promise<void> => {
   if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
     chrome.storage.onChanged.addListener(handlePopupStorageChanged);
   }
+  if (isNewTabMode.value && typeof window !== 'undefined' && typeof document !== 'undefined') {
+    window.addEventListener('focus', handleNewTabWindowFocus);
+    document.addEventListener('visibilitychange', handleNewTabVisibilityChange);
+  }
 
-  // 非同期データの到着を待たず、ポップアップ起動直後に検索欄へフォーカスを適用する
+  // 非同期データの到着を待たず、起動直後に検索欄へフォーカスを適用する
   void focusSearchInput();
 
   // ストレージ＋i18n 初期化とアクティブタブ取得を互いにブロックせず独立して並列実行する
@@ -1442,6 +1617,7 @@ onMounted(async (): Promise<void> => {
       if (i18nUpdatedResult.status === 'fulfilled' && i18nUpdatedResult.value) {
         i18nVersion.value += 1;
       }
+      updateNewTabDocumentTitle();
 
       isHistorySearchActive.value =
         historyPermissionResult.status === 'fulfilled' && historyPermissionResult.value;
@@ -1450,17 +1626,27 @@ onMounted(async (): Promise<void> => {
       await initI18n().catch(() => false);
       i18nReady.value = true;
       i18nVersion.value += 1;
+      updateNewTabDocumentTitle();
     }
   };
 
   const initTabs = async (): Promise<void> => {
+    const resolveCurrentTab = async (): Promise<chrome.tabs.Tab | undefined> => {
+      if (isNewTabMode.value && typeof chrome.tabs?.getCurrent === 'function') {
+        const ownTab = await chrome.tabs.getCurrent();
+        if (ownTab) return ownTab;
+      }
+      const activeTabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      return activeTabs[0];
+    };
+
     const [activeResult, allResult] = await Promise.allSettled([
-      chrome.tabs.query({ active: true, currentWindow: true }),
+      resolveCurrentTab(),
       chrome.tabs.query({})
     ]);
 
-    if (activeResult.status === 'fulfilled' && activeResult.value.length > 0) {
-      currentTab.value = activeResult.value[0];
+    if (activeResult.status === 'fulfilled' && activeResult.value) {
+      currentTab.value = activeResult.value;
     } else if (activeResult.status === 'rejected') {
       console.warn('アクティブタブ情報の取得に失敗しました:', activeResult.reason);
     }
@@ -1479,12 +1665,53 @@ onUnmounted(() => {
   if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
     chrome.storage.onChanged.removeListener(handlePopupStorageChanged);
   }
+  if (isNewTabMode.value && typeof window !== 'undefined' && typeof document !== 'undefined') {
+    window.removeEventListener('focus', handleNewTabWindowFocus);
+    document.removeEventListener('visibilitychange', handleNewTabVisibilityChange);
+  }
   clearFeedbackDismissTimer();
   clearHistoryDebounceTimer();
 });
 </script>
 
 <style scoped>
+.palette-root {
+  display: contents;
+}
+
+.palette-root.is-newtab-mode {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(56px, 16vh, 148px) 1rem 2rem;
+  box-sizing: border-box;
+  background-color: var(--p-page-background);
+  color: var(--p-text-color);
+}
+
+.newtab-brand-header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1.25rem;
+  user-select: none;
+}
+
+.newtab-brand-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+
+.newtab-brand-name {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--p-text-color);
+}
+
 .palette-container {
   width: 600px;
   min-height: 120px;
@@ -1493,6 +1720,19 @@ onUnmounted(() => {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+}
+
+.palette-container.is-newtab-card {
+  width: min(640px, 100%);
+  min-height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--p-content-border-color);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+
+.palette-container.is-newtab-card .palette-list {
+  max-height: min(56vh, 480px);
 }
 
 .palette-search-bar {

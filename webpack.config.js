@@ -7,7 +7,8 @@ module.exports = {
     background: './src/background.ts',
     list: './src/list.ts',
     preferences: './src/preferences.ts',
-    popup: './src/popup.ts'
+    popup: './src/popup.ts',
+    newtab: './src/newtab.ts'
   },
   output: {
     path: path.resolve(__dirname, 'package/js'),
