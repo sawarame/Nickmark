@@ -31,13 +31,18 @@ const PopupAuraSubset = {
 const NickmarkPopupPreset = createNickmarkPreset(PopupAuraSubset);
 
 /**
- * コマンドパレット型ポップアップ（`popup.html`）向けに最小限の PrimeVue 機能のみを構成し、
- * Vue アプリケーションを同期的にマウントします。
+ * コマンドパレット型ポップアップ（`popup.html`）および新しいタブ検索ページ（`newtab.html`）向けに
+ * 最小限の PrimeVue 機能のみを構成し、Vue アプリケーションを同期的にマウントします。
  * @param rootComponent - マウントするルート Vue コンポーネント（`Popup.vue`）
+ * @param rootProps - ルートコンポーネントへ渡す初期プロパティ（任意）
  * @returns なし
  */
-export function mountNickmarkPopupApp(rootComponent: Component): void {
+export function mountNickmarkPopupApp(
+  rootComponent: Component,
+  rootProps?: Record<string, unknown>
+): void {
   mountPrimeVueRootApp(rootComponent, NickmarkPopupPreset, {
-    useTooltip: true
+    useTooltip: true,
+    rootProps
   });
 }

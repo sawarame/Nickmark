@@ -223,7 +223,7 @@ export function isRestrictedTabUrl(url?: string): boolean {
 }
 
 /**
- * ブラウザの「新しいタブ」ページと判定する URL プレフィックス一覧
+ * ブラウザ標準の「新しいタブ」ページと判定する URL プレフィックス一覧
  */
 const NEW_TAB_URLS = new Set([
   'chrome://newtab',
@@ -234,22 +234,81 @@ const NEW_TAB_URLS = new Set([
 ]);
 
 /**
- * 指定された URL がブラウザの「新しいタブ」ページであるかを判定します。
+ * URL 比較用に末尾スラッシュおよびクエリ・ハッシュを取り除いて小文字化します。
+ * @param url - 正規化対象の URL 文字列
+ * @returns 正規化後の URL 文字列（空文字または非文字列時は空文字）
+ */
+function normalizeUrlWithoutQueryOrTrailingSlash(url?: string): string {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim().toLowerCase();
+  if (!trimmed) return '';
+  const withoutQueryOrHash = trimmed.split(/[?#]/)[0];
+  return withoutQueryOrHash.replace(/\/+$/, '');
+}
+
+/**
+ * Nickmark 専用の新しいタブ検索ページ（`newtab.html`）の完全 URL を返します。
+ * テスト環境などで `chrome.runtime.getURL` が利用不可の場合は空文字を返します。
+ * @returns Nickmark 新しいタブページの URL 文字列
+ */
+export function getNickmarkNewTabUrl(): string {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
+      return chrome.runtime.getURL('newtab.html');
+    }
+  } catch {
+    // 拡張機能コンテキスト外では空文字を返す
+  }
+  return '';
+}
+
+/**
+ * 指定された URL がブラウザ標準の「新しいタブ」ページであるかを判定します。
+ * Nickmark 自身の `newtab.html` は含みません（リダイレクトループ防止用）。
+ * @param url - 判定対象の URL 文字列
+ * @returns ブラウザ標準の新しいタブページの場合は true、それ以外は false
+ */
+export function isBrowserNewTabUrl(url?: string): boolean {
+  const normalized = normalizeUrlWithoutQueryOrTrailingSlash(url);
+  if (!normalized) return false;
+  return NEW_TAB_URLS.has(normalized);
+}
+
+/**
+ * 指定された URL が Nickmark 専用の新しいタブ検索ページ（`newtab.html`）であるかを判定します。
+ * @param url - 判定対象の URL 文字列
+ * @returns Nickmark の新しいタブページの場合は true、それ以外は false
+ */
+export function isNickmarkNewTabUrl(url?: string): boolean {
+  const normalizedTarget = normalizeUrlWithoutQueryOrTrailingSlash(url);
+  if (!normalizedTarget) return false;
+  const nickmarkNewTabUrl = normalizeUrlWithoutQueryOrTrailingSlash(getNickmarkNewTabUrl());
+  if (!nickmarkNewTabUrl) return false;
+  return normalizedTarget === nickmarkNewTabUrl;
+}
+
+/**
+ * 指定された URL が「新しいタブ」ページ（ブラウザ標準または Nickmark 専用ページ）であるかを判定します。
  * 末尾スラッシュやクエリ／ハッシュ、大文字・小文字の差異を吸収して判定します。
  * @param url - 判定対象の URL 文字列
  * @returns 新しいタブページの場合は true、それ以外は false
  */
 export function isNewTabUrl(url?: string): boolean {
-  if (!url || typeof url !== 'string') return false;
-  const trimmed = url.trim().toLowerCase();
-  if (!trimmed) return false;
-  const withoutQueryOrHash = trimmed.split(/[?#]/)[0];
-  const normalized = withoutQueryOrHash.replace(/\/+$/, '');
-  return NEW_TAB_URLS.has(normalized);
+  return isBrowserNewTabUrl(url) || isNickmarkNewTabUrl(url);
 }
 
 /**
- * タブ情報がブラウザの「新しいタブ」ページを開いている状態かを判定します。
+ * タブ情報が Nickmark 専用の新しいタブ検索ページ（`newtab.html`）を開いている状態かを判定します。
+ * @param tab - 判定対象のタブ情報（`url` / `pendingUrl` を持つオブジェクト）
+ * @returns Nickmark の新しいタブページの場合は true、それ以外は false
+ */
+export function isNickmarkNewTab(tab?: { url?: string; pendingUrl?: string }): boolean {
+  if (!tab) return false;
+  return isNickmarkNewTabUrl(tab.pendingUrl || tab.url);
+}
+
+/**
+ * タブ情報が「新しいタブ」ページ（ブラウザ標準または Nickmark 専用ページ）を開いている状態かを判定します。
  * 遷移開始直後など `pendingUrl` が存在する場合は `pendingUrl` を優先して参照します。
  * @param tab - 判定対象のタブ情報（`url` / `pendingUrl` を持つオブジェクト）
  * @returns 新しいタブページの場合は true、それ以外は false

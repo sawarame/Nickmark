@@ -271,6 +271,16 @@ export const OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY = 'openTabSearchEnabled';
 export const DEFAULT_OPEN_TAB_SEARCH_ENABLED = true;
 
 /**
+ * 新しいタブを開いたときに Nickmark の検索ページを表示する設定を保存するストレージキー
+ */
+export const OPEN_NICKMARK_ON_NEW_TAB_STORAGE_KEY = 'openNickmarkOnNewTab';
+
+/**
+ * 「新しいタブを開いたときに Nickmark を表示する」設定のデフォルト値
+ */
+export const DEFAULT_OPEN_NICKMARK_ON_NEW_TAB = false;
+
+/**
  * 選択可能なテーマカラー識別子のリテラル型
  */
 export type ThemeColor = 'emerald' | 'blue' | 'slate' | 'indigo' | 'orange' | 'rose';

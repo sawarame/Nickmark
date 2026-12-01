@@ -10,6 +10,8 @@ import {
   getHelpUrl,
   hasForbiddenNicknameChars,
   isBookmarkletUrl,
+  isNickmarkNewTab,
+  isNickmarkNewTabUrl,
   isRestrictedTabUrl,
   isSameUrl,
   isUserScriptsAvailable,
@@ -288,17 +290,17 @@ export function resolvePopupTabDisposition(
  * @param disposition - タブの開き方（現在タブ / 新規フォアグラウンド / 新規バックグラウンド）
  * @param tabId - 現在タブ更新時に使用するタブ ID（省略時は現在のアクティブタブ）
  * @param options - 既存タブ移動に関する追加オプション（任意）
- * @returns 処理完了を示す Promise
+ * @returns 既存タブへ移動した場合は true、通常の遷移・新規タブ作成を行った場合は false
  */
 export async function openUrlWithDisposition(
   targetUrl: string,
   disposition: TabDisposition,
   tabId?: number,
   options?: NavigateUrlOptions
-): Promise<void> {
+): Promise<boolean> {
   if (options?.switchToExistingTab && disposition !== 'newBackgroundTab') {
     const switched = await trySwitchToExistingTab(targetUrl, tabId, options.currentWindowId);
-    if (switched) return;
+    if (switched) return true;
   }
 
   switch (disposition) {
@@ -316,6 +318,7 @@ export async function openUrlWithDisposition(
       await chrome.tabs.create({ url: targetUrl, active: false });
       break;
   }
+  return false;
 }
 
 /**
@@ -327,7 +330,7 @@ export async function openUrlWithDisposition(
  * @param matchedTemplateUrl - スコア更新用のテンプレート URL（任意）
  * @param matchedNickname - スコア更新用のニックネーム（任意）
  * @param options - 既存タブ移動に関する追加オプション（任意）
- * @returns 処理完了を示す Promise
+ * @returns 既存タブへ移動した場合は true、通常の遷移・新規タブ作成を行った場合は false
  */
 export async function navigateWithDisposition(
   targetUrl: string,
@@ -336,9 +339,9 @@ export async function navigateWithDisposition(
   matchedTemplateUrl?: string,
   matchedNickname?: string,
   options?: NavigateUrlOptions
-): Promise<void> {
+): Promise<boolean> {
   await updateScore(targetUrl, matchedTemplateUrl, matchedNickname);
-  await openUrlWithDisposition(targetUrl, disposition, tabId, options);
+  return openUrlWithDisposition(targetUrl, disposition, tabId, options);
 }
 
 /**
@@ -371,17 +374,28 @@ function getForbiddenNicknameMessage(): string {
 }
 
 /**
+ * コマンド実行時の呼び出し元コンテキストオプション
+ */
+export interface ExecuteNickmarkCommandOptions {
+  /** Nickmark 専用の新しいタブページ（`newtab.html`）から呼び出されているかどうか */
+  isNewTabPage?: boolean;
+}
+
+/**
  * Nickmark のコマンド（`:add`, `:addall`, `:rm`, `:ls`, `:prefs`, `:help`、および `;` 起動）を実行します。
  * UI への副作用（ポップアップ内フィードバック、確認ダイアログ等）は直接行わず、
  * 呼び出し元が解釈できる `CommandExecutionResult` を返します。
  * @param resolvedContent - 実行するコマンド文字列
  * @param currentTab - 現在アクティブなタブ情報
+ * @param options - 呼び出し元コンテキストオプション（任意）
  * @returns コマンドの実行結果オブジェクト
  */
 export async function executeNickmarkCommand(
   resolvedContent: string,
-  currentTab: chrome.tabs.Tab | undefined
+  currentTab: chrome.tabs.Tab | undefined,
+  options?: ExecuteNickmarkCommandOptions
 ): Promise<CommandExecutionResult> {
+  const isNewTabPage = Boolean(options?.isNewTabPage || isNickmarkNewTab(currentTab));
   const trimmed = normalizeCommandPrefix(resolvedContent.trim());
   const parts = trimmed.split(/\s+/);
   const cmd = parts[0];
@@ -389,19 +403,33 @@ export async function executeNickmarkCommand(
   if (cmd === ':ls') {
     if (chrome.runtime.openOptionsPage) {
       await chrome.runtime.openOptionsPage();
-    } else {
-      await chrome.tabs.create({ url: chrome.runtime.getURL('list.html') });
+      return { outcome: 'executed_close' };
     }
+    if (isNewTabPage && currentTab?.id !== undefined) {
+      await chrome.tabs.update(currentTab.id, { url: chrome.runtime.getURL('list.html') });
+      return { outcome: 'executed_keep_open' };
+    }
+    await chrome.tabs.create({ url: chrome.runtime.getURL('list.html') });
     return { outcome: 'executed_close' };
   }
 
   if (cmd === ':prefs') {
-    await chrome.tabs.create({ url: chrome.runtime.getURL('preferences.html') });
+    const prefsUrl = chrome.runtime.getURL('preferences.html');
+    if (isNewTabPage && currentTab?.id !== undefined) {
+      await chrome.tabs.update(currentTab.id, { url: prefsUrl });
+      return { outcome: 'executed_keep_open' };
+    }
+    await chrome.tabs.create({ url: prefsUrl });
     return { outcome: 'executed_close' };
   }
 
   if (cmd === ':help') {
-    await chrome.tabs.create({ url: getHelpUrl(getCurrentLocale()) });
+    const helpUrl = getHelpUrl(getCurrentLocale());
+    if (isNewTabPage && currentTab?.id !== undefined) {
+      await chrome.tabs.update(currentTab.id, { url: helpUrl });
+      return { outcome: 'executed_keep_open' };
+    }
+    await chrome.tabs.create({ url: helpUrl });
     return { outcome: 'executed_close' };
   }
 
@@ -426,7 +454,12 @@ export async function executeNickmarkCommand(
 
     let addedCount = 0;
     for (const tab of tabs) {
-      if (tab.url && !tab.url.startsWith('chrome://') && !tab.url.startsWith('edge://')) {
+      if (
+        tab.url &&
+        !tab.url.startsWith('chrome://') &&
+        !tab.url.startsWith('edge://') &&
+        !isNickmarkNewTabUrl(tab.url)
+      ) {
         if (!bookmarks[nickname].some(b => isSameUrl(b.url, tab.url!))) {
           bookmarks[nickname].push(createBookmarkEntry(tab.url, tab.title || ''));
           addedCount++;
@@ -472,6 +505,15 @@ export async function executeNickmarkCommand(
     const isBookmarkletArg = isBookmarkletUrl(secondArg);
     const isDirectHttpUrl = /^https?:\/\/\S+$/i.test(secondArg);
     const isDirectUrl = isBookmarkletArg || isDirectHttpUrl;
+
+    if (!isDirectUrl && isNewTabPage) {
+      return {
+        outcome: 'error',
+        message:
+          t('newTabAddCurrentTabNotSupported') ||
+          '新しいタブページ自身はブックマーク登録できません。URL を直接指定してください（例: :add gh https://github.com）'
+      };
+    }
 
     // ブックマークレットはコード内の空白を保持するためニックネーム以降の全文字列をコードとして取得する
     const rawAfterNicknameMatch = trimmed.match(/^:(?:add|a)\s+\S+\s+([\s\S]+)$/);

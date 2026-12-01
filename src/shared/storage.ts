@@ -2,6 +2,7 @@ import {
   BatchOpenResult,
   BookmarkEntry,
   DEFAULT_MAX_BATCH_OPEN_TABS,
+  DEFAULT_OPEN_NICKMARK_ON_NEW_TAB,
   DEFAULT_OPEN_TAB_SEARCH_ENABLED,
   DEFAULT_SWITCH_TO_EXISTING_TAB,
   ENABLED_PRESETS_STORAGE_KEY,
@@ -9,6 +10,7 @@ import {
   ListSortOption,
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
+  OPEN_NICKMARK_ON_NEW_TAB_STORAGE_KEY,
   OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
   PopupInitialStorageData,
   PresetId,
@@ -401,6 +403,10 @@ const openTabSearchEnabledSetting = createSyncedBooleanSetting(
   OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
   DEFAULT_OPEN_TAB_SEARCH_ENABLED
 );
+const openNickmarkOnNewTabSetting = createSyncedBooleanSetting(
+  OPEN_NICKMARK_ON_NEW_TAB_STORAGE_KEY,
+  DEFAULT_OPEN_NICKMARK_ON_NEW_TAB
+);
 
 /**
  * メモリ上に保持されている「デフォルトで別タブで開く」設定キャッシュおよび読み込みプロミスを破棄します。
@@ -652,6 +658,69 @@ export async function getOpenTabSearchEnabled(
  */
 export async function setOpenTabSearchEnabled(enabled: boolean): Promise<boolean> {
   return openTabSearchEnabledSetting.set(enabled);
+}
+
+/**
+ * メモリ上に保持されている「新しいタブで Nickmark を開く」設定キャッシュおよび読み込みプロミスを破棄します。
+ * @returns なし
+ */
+export function clearOpenNickmarkOnNewTabCache(): void {
+  openNickmarkOnNewTabSetting.clearCache();
+}
+
+/**
+ * 「新しいタブで Nickmark を開く」設定のメモリキャッシュを外部（storage.onChanged リスナー等）から更新します。
+ * @param value - 更新後の設定値（未設定時はデフォルト値 false）
+ * @returns なし
+ */
+export function updateOpenNickmarkOnNewTabCache(value: unknown): void {
+  openNickmarkOnNewTabSetting.updateCache(value);
+}
+
+/**
+ * 指定されたストレージ領域（local または sync）から「新しいタブで Nickmark を開く」設定を読み込みます。
+ * @param area - 読み込み元のストレージ領域（'local' または 'sync'）
+ * @returns 有効な場合は true、未設定または無効な場合は false
+ */
+export async function loadOpenNickmarkOnNewTabFromStorage(
+  area: 'local' | 'sync'
+): Promise<boolean> {
+  return openNickmarkOnNewTabSetting.loadFromStorage(area);
+}
+
+/**
+ * 指定されたストレージ領域（local または sync）に「新しいタブで Nickmark を開く」設定を保存します。
+ * @param area - 保存先のストレージ領域（'local' または 'sync'）
+ * @param enabled - 有効にする場合は true、無効にする場合は false
+ * @returns 正規化されて保存された設定値
+ */
+export async function saveOpenNickmarkOnNewTabToStorage(
+  area: 'local' | 'sync',
+  enabled: boolean
+): Promise<boolean> {
+  return openNickmarkOnNewTabSetting.saveToStorage(area, enabled);
+}
+
+/**
+ * 「新しいタブで Nickmark を開く」設定を取得します。
+ * Google アカウント同期が ON の場合は sync ストレージ、OFF の場合は local ストレージから取得し、メモリにキャッシュします。
+ * @param forceRefresh - true の場合、キャッシュを破棄してストレージから再読み込みします
+ * @returns 有効な場合は true、無効または未設定の場合は false
+ */
+export async function getOpenNickmarkOnNewTab(
+  forceRefresh: boolean = false
+): Promise<boolean> {
+  return openNickmarkOnNewTabSetting.get(forceRefresh);
+}
+
+/**
+ * 「新しいタブで Nickmark を開く」設定を保存します。
+ * Google アカウント同期が ON の場合は sync と local の双方に保存し、OFF の場合は local に保存します。
+ * @param enabled - 有効にする場合は true、無効にする場合は false
+ * @returns 正規化されて保存された設定値
+ */
+export async function setOpenNickmarkOnNewTab(enabled: boolean): Promise<boolean> {
+  return openNickmarkOnNewTabSetting.set(enabled);
 }
 
 let themeColorCache: ThemeColor | null = null;
@@ -1393,6 +1462,7 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
         clearOpenInCurrentIfNewTabCache();
         clearSwitchToExistingTabCache();
         clearOpenTabSearchEnabledCache();
+        clearOpenNickmarkOnNewTabCache();
         clearThemeColorCache();
       }
       if (changes.maxBatchOpenTabs) {
@@ -1414,7 +1484,8 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
       openInNewTabSetting,
       openInCurrentIfNewTabSetting,
       switchToExistingTabSetting,
-      openTabSearchEnabledSetting
+      openTabSearchEnabledSetting,
+      openNickmarkOnNewTabSetting
     ]) {
       if (changes[setting.storageKey]) {
         if (

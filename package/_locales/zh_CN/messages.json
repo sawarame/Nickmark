@@ -740,5 +740,23 @@
   },
   "openTabSearchDescription": {
     "message": "开启后，在命令面板搜索结果中会在书签与浏览器历史记录之间显示匹配的已打开标签页，选择即可直接切换。"
+  },
+  "openNickmarkOnNewTabTitle": {
+    "message": "新标签页"
+  },
+  "openNickmarkOnNewTabLabel": {
+    "message": "在新标签页中打开 Nickmark"
+  },
+  "openNickmarkOnNewTabDescription": {
+    "message": "开启后，打开新标签页时会自动跳转至 Nickmark 搜索页面，方便直接搜索书签、已打开标签页与历史记录。"
+  },
+  "newTabPageTitle": {
+    "message": "新标签页 - Nickmark"
+  },
+  "newTabAddCurrentTabNotSupported": {
+    "message": "无法将新标签页本身添加为书签。请直接指定 URL（例如: :add dev https://example.com）。"
+  },
+  "newTabBookmarkletNotSupported": {
+    "message": "无法在新标签页上运行小书签。请在目标页面中通过命令面板弹窗执行。"
   }
 }
