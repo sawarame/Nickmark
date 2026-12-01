@@ -754,12 +754,12 @@ const closeCurrentContext = async (): Promise<void> => {
 };
 
 /**
- * 新しいタブモード時にドキュメントタイトルを「Nickmark」へ設定します。
+ * 新しいタブモード時にドキュメントタイトルを現在言語に合わせて更新します。
  * @returns なし
  */
 const updateNewTabDocumentTitle = (): void => {
   if (!isNewTabMode.value || typeof document === 'undefined') return;
-  document.title = 'Nickmark';
+  document.title = tr('newTabPageTitle') || 'New Tab - Nickmark';
 };
 
 /**

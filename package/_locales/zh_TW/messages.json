@@ -750,6 +750,9 @@
   "openNickmarkOnNewTabDescription": {
     "message": "啟用後，開啟新分頁時會自動跳轉至 Nickmark 搜尋頁面，方便直接搜尋書籤、已開啟分頁與瀏覽紀錄。"
   },
+  "newTabPageTitle": {
+    "message": "新分頁 - Nickmark"
+  },
   "newTabAddCurrentTabNotSupported": {
     "message": "無法將新分頁本身加入書籤。請直接指定 URL（例如: :add dev https://example.com）。"
   },

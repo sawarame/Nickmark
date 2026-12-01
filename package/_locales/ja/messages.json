@@ -750,6 +750,9 @@
   "openNickmarkOnNewTabDescription": {
     "message": "有効にすると、新しいタブを開いた際に自動で Nickmark の検索ページへ移動し、そのままブックマーク・開いているタブ・履歴を検索できます。"
   },
+  "newTabPageTitle": {
+    "message": "新しいタブ - Nickmark"
+  },
   "newTabAddCurrentTabNotSupported": {
     "message": "新しいタブページ自身はブックマーク登録できません。URL を直接指定してください（例: :add dev https://example.com）。"
   },
