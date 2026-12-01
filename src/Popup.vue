@@ -14,7 +14,7 @@
         alt=""
         aria-hidden="true"
       />
-      <span class="newtab-brand-name">{{ tr('extensionName') || 'Nickmark' }}</span>
+      <span class="newtab-brand-name">Nickmark</span>
     </div>
 
     <div
@@ -754,12 +754,12 @@ const closeCurrentContext = async (): Promise<void> => {
 };
 
 /**
- * 新しいタブモード時にドキュメントタイトルを拡張機能名（Nickmark）へ更新します。
+ * 新しいタブモード時にドキュメントタイトルを「Nickmark」へ設定します。
  * @returns なし
  */
 const updateNewTabDocumentTitle = (): void => {
   if (!isNewTabMode.value || typeof document === 'undefined') return;
-  document.title = tr('extensionName') || 'Nickmark';
+  document.title = 'Nickmark';
 };
 
 /**
