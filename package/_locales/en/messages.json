@@ -750,9 +750,6 @@
   "openNickmarkOnNewTabDescription": {
     "message": "When enabled, opening a new tab automatically navigates to Nickmark search so you can jump straight to bookmarks, open tabs, and history."
   },
-  "newTabPageTitle": {
-    "message": "New Tab - Nickmark"
-  },
   "newTabAddCurrentTabNotSupported": {
     "message": "The New Tab page itself cannot be bookmarked. Specify a URL directly (e.g., :add dev https://example.com)."
   },

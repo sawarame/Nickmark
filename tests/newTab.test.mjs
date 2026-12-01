@@ -509,7 +509,7 @@ describe('新しいタブモードでの遷移・コマンド実行挙動 (comma
       id: 50,
       windowId: 10,
       url: 'chrome-extension://test-extension-id/newtab.html',
-      title: '新しいタブ - Nickmark'
+      title: 'Nickmark'
     };
 
     // URL 未指定 :add はエラー案内を返す
@@ -572,7 +572,6 @@ describe('多言語リソースと manifest.json の整合性チェック', () =
       'openNickmarkOnNewTabTitle',
       'openNickmarkOnNewTabLabel',
       'openNickmarkOnNewTabDescription',
-      'newTabPageTitle',
       'newTabAddCurrentTabNotSupported',
       'newTabBookmarkletNotSupported'
     ];

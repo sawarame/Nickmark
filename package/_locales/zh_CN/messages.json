@@ -750,9 +750,6 @@
   "openNickmarkOnNewTabDescription": {
     "message": "开启后，打开新标签页时会自动跳转至 Nickmark 搜索页面，方便直接搜索书签、已打开标签页与历史记录。"
   },
-  "newTabPageTitle": {
-    "message": "新标签页 - Nickmark"
-  },
   "newTabAddCurrentTabNotSupported": {
     "message": "无法将新标签页本身添加为书签。请直接指定 URL（例如: :add dev https://example.com）。"
   },
