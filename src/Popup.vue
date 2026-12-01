@@ -1557,12 +1557,18 @@ const refreshOpenTabsSnapshot = async (): Promise<void> => {
 };
 
 /**
- * 新しいタブページへフォーカスや表示が戻った際、タブ一覧を更新して検索欄へフォーカスを戻します。
+ * 新しいタブページへフォーカスや表示が戻った際、タブ一覧を更新し、未フォーカス状態であれば検索欄へフォーカスを戻します。
  * @returns なし
  */
 const handleNewTabWindowFocus = (): void => {
   if (!isNewTabMode.value) return;
   void refreshOpenTabsSnapshot();
+  if (!pendingBatchConfirm.value) {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) {
+      void focusSearchInput();
+    }
+  }
 };
 
 /**

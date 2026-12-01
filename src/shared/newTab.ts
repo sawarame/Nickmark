@@ -12,6 +12,11 @@ const PENDING_NEW_TAB_TTL_MS = 5000;
 const pendingCreatedTabIds = new Map<number, number>();
 
 /**
+ * 現在 Nickmark ページへの差し替え処理を実行中のタブ ID 集合（重複実行防止用）
+ */
+const redirectingTabIds = new Set<number>();
+
+/**
  * 有効期限を過ぎた追跡中のタブ ID をマップから除去します。
  * @param now - 現在時刻（ミリ秒）
  * @returns なし
@@ -25,39 +30,68 @@ function pruneExpiredPendingTabs(now: number): void {
 }
 
 /**
- * 追跡中の URL 未確定新規タブ一覧をすべてクリアします（テスト・初期化用）。
+ * 追跡中の URL 未確定新規タブ一覧および実行中フラグをすべてクリアします（テスト・初期化用）。
  * @returns なし
  */
 export function clearPendingNewTabTracking(): void {
   pendingCreatedTabIds.clear();
+  redirectingTabIds.clear();
 }
 
 /**
- * 指定タブを Nickmark 専用の新しいタブ検索ページ（`newtab.html`）へ遷移させます。
- * タブが直後に閉じられた場合などのエラーは安全に握りつぶします。
- * @param tabId - 遷移対象のタブ ID
- * @returns 遷移リクエストに成功した場合は true、URL 未取得または失敗時は false
+ * ブラウザ標準の新しいタブを Nickmark 専用ページ（`newtab.html`）の新規タブへ差し替えます。
+ * `chrome.tabs.update` による同一タブ遷移では Chrome のアドレスバーにフォーカスが残り続けるため、
+ * 非 NTP タブを `chrome.tabs.create` で作成してページ本体へフォーカスを移した直後に、
+ * 元の新しいタブを `chrome.tabs.remove` で閉じます。
+ * @param tab - 差し替え元となるブラウザ標準の新しいタブ情報
+ * @returns Nickmark ページタブの作成に成功した場合は true、URL 未取得または失敗時は false
  */
-async function redirectTabToNickmarkNewTab(tabId: number): Promise<boolean> {
+async function replaceTabWithNickmarkNewTab(tab: chrome.tabs.Tab): Promise<boolean> {
+  if (typeof tab?.id !== 'number') return false;
+  if (redirectingTabIds.has(tab.id)) return false;
+
   const targetUrl = getNickmarkNewTabUrl();
   if (!targetUrl) return false;
 
+  redirectingTabIds.add(tab.id);
   try {
-    await chrome.tabs.update(tabId, { url: targetUrl });
+    const createProps: chrome.tabs.CreateProperties = {
+      url: targetUrl,
+      active: tab.active ?? true
+    };
+    if (typeof tab.windowId === 'number') {
+      createProps.windowId = tab.windowId;
+    }
+    if (typeof tab.index === 'number') {
+      createProps.index = tab.index;
+    }
+
+    // ウィンドウ内唯一のタブ（Cmd+N 等）でウィンドウが閉じないよう、先に Nickmark タブを作成する
+    await chrome.tabs.create(createProps);
+
+    try {
+      await chrome.tabs.remove(tab.id);
+    } catch (removeErr: unknown) {
+      // 元の新しいタブがすでに閉じられていた場合等はそのまま続行する
+      console.warn('元の新しいタブのクローズに失敗しました:', removeErr);
+    }
+
     return true;
   } catch (err: unknown) {
-    console.warn('新しいタブの Nickmark ページへの遷移に失敗しました:', err);
+    console.warn('新しいタブの Nickmark ページへの差し替えに失敗しました:', err);
     return false;
+  } finally {
+    redirectingTabIds.delete(tab.id);
   }
 }
 
 /**
  * `chrome.tabs.onCreated` イベントを受け取り、設定が ON かつブラウザ標準の新しいタブであれば
- * Nickmark 検索ページへ遷移します。
+ * Nickmark 検索ページの新規タブへ差し替えます。
  * 作成直後に URL が未確定（空文字）のタブは一時追跡し、初回の `onUpdated` で再判定します。
  * リンクからの新規タブ作成や拡張機能による明示 URL 指定タブは妨げません。
  * @param tab - 新規作成されたタブ情報
- * @returns Nickmark ページへリダイレクトした場合は true、それ以外は false
+ * @returns Nickmark ページへ差し替えた場合は true、それ以外は false
  */
 export async function handleNewTabCreated(tab: chrome.tabs.Tab): Promise<boolean> {
   if (typeof tab?.id !== 'number') return false;
@@ -83,17 +117,17 @@ export async function handleNewTabCreated(tab: chrome.tabs.Tab): Promise<boolean
     return false;
   }
 
-  return redirectTabToNickmarkNewTab(tab.id);
+  return replaceTabWithNickmarkNewTab(tab);
 }
 
 /**
  * `chrome.tabs.onUpdated` イベントを受け取り、`onCreated` 時点で URL 未確定だった新規タブが
- * ブラウザ標準の新しいタブとして確定した場合のみ Nickmark 検索ページへ遷移します。
+ * ブラウザ標準の新しいタブとして確定した場合のみ Nickmark 検索ページへ差し替えます。
  * 既存タブからの手動遷移など追跡対象外のタブには一切干渉しません。
  * @param tabId - 更新されたタブ ID
  * @param changeInfo - タブの変更内容
  * @param tab - 更新後のタブ情報
- * @returns Nickmark ページへリダイレクトした場合は true、それ以外は false
+ * @returns Nickmark ページへ差し替えた場合は true、それ以外は false
  */
 export async function handleNewTabUpdated(
   tabId: number,
@@ -122,7 +156,10 @@ export async function handleNewTabUpdated(
     return false;
   }
 
-  return redirectTabToNickmarkNewTab(tabId);
+  return replaceTabWithNickmarkNewTab({
+    ...tab,
+    id: tabId
+  });
 }
 
 /**
@@ -132,4 +169,5 @@ export async function handleNewTabUpdated(
  */
 export function handleTabRemoved(tabId: number): void {
   pendingCreatedTabIds.delete(tabId);
+  redirectingTabIds.delete(tabId);
 }

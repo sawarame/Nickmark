@@ -26,12 +26,16 @@ function installChromeMock() {
   const callLog = {
     tabsUpdate: [],
     tabsCreate: [],
+    tabsRemove: [],
     windowsUpdate: [],
-    openOptionsPageCount: 0
+    openOptionsPageCount: 0,
+    order: []
   };
 
   let mockTabs = [];
   let tabsUpdateError = null;
+  let tabsCreateError = null;
+  let tabsRemoveError = null;
 
   /**
    * ストレージ領域に対する get/set/remove/clear のモック実装を生成します。
@@ -122,7 +126,18 @@ function installChromeMock() {
       },
       create: async props => {
         callLog.tabsCreate.push(props);
+        callLog.order.push('create');
+        if (tabsCreateError) {
+          throw tabsCreateError;
+        }
         return { id: 999, ...props };
+      },
+      remove: async tabId => {
+        callLog.tabsRemove.push(tabId);
+        callLog.order.push('remove');
+        if (tabsRemoveError) {
+          throw tabsRemoveError;
+        }
       }
     },
     windows: {
@@ -143,15 +158,25 @@ function installChromeMock() {
     setTabsUpdateError(err) {
       tabsUpdateError = err;
     },
+    setTabsCreateError(err) {
+      tabsCreateError = err;
+    },
+    setTabsRemoveError(err) {
+      tabsRemoveError = err;
+    },
     resetAll() {
       for (const k of Object.keys(localStore)) delete localStore[k];
       for (const k of Object.keys(syncStore)) delete syncStore[k];
       mockTabs = [];
       callLog.tabsUpdate.length = 0;
       callLog.tabsCreate.length = 0;
+      callLog.tabsRemove.length = 0;
       callLog.windowsUpdate.length = 0;
       callLog.openOptionsPageCount = 0;
+      callLog.order.length = 0;
       tabsUpdateError = null;
+      tabsCreateError = null;
+      tabsRemoveError = null;
     },
     emitStorageChanged(changes, area) {
       for (const listener of storageListeners) {
@@ -280,7 +305,7 @@ describe('新しいタブ設定ストレージ (getOpenNickmarkOnNewTab / setOpe
 });
 
 describe('新しいタブ自動遷移ハンドラ (handleNewTabCreated / handleNewTabUpdated / handleTabRemoved)', () => {
-  test('設定 OFF 時は新しいタブを作成しても一切リダイレクトしない', async () => {
+  test('設定 OFF 時は新しいタブを作成しても一切差し替えない', async () => {
     mock.resetAll();
     newTabMod.clearPendingNewTabTracking();
     storageMod.updateSyncEnabledCache(false);
@@ -288,13 +313,17 @@ describe('新しいタブ自動遷移ハンドラ (handleNewTabCreated / handleN
 
     const redirected = await newTabMod.handleNewTabCreated({
       id: 101,
+      windowId: 10,
+      index: 2,
+      active: true,
       pendingUrl: 'chrome://newtab/'
     });
     assert.equal(redirected, false);
-    assert.equal(mock.callLog.tabsUpdate.length, 0);
+    assert.equal(mock.callLog.tabsCreate.length, 0);
+    assert.equal(mock.callLog.tabsRemove.length, 0);
   });
 
-  test('設定 ON 時は onCreated のブラウザ標準新しいタブを newtab.html へ自動遷移する', async () => {
+  test('設定 ON 時は onCreated のブラウザ標準新しいタブを newtab.html の新規タブ作成→元タブ削除の順で差し替える', async () => {
     mock.resetAll();
     newTabMod.clearPendingNewTabTracking();
     storageMod.updateSyncEnabledCache(false);
@@ -302,46 +331,90 @@ describe('新しいタブ自動遷移ハンドラ (handleNewTabCreated / handleN
 
     const redirected = await newTabMod.handleNewTabCreated({
       id: 102,
+      windowId: 10,
+      index: 3,
+      active: true,
       pendingUrl: 'chrome://newtab/'
     });
     assert.equal(redirected, true);
-    assert.equal(mock.callLog.tabsUpdate.length, 1);
-    assert.deepEqual(mock.callLog.tabsUpdate[0], {
-      tabId: 102,
-      props: { url: 'chrome-extension://test-extension-id/newtab.html' }
+    assert.deepEqual(mock.callLog.order, ['create', 'remove']);
+    assert.deepEqual(mock.callLog.tabsCreate[0], {
+      url: 'chrome-extension://test-extension-id/newtab.html',
+      active: true,
+      windowId: 10,
+      index: 3
     });
+    assert.deepEqual(mock.callLog.tabsRemove, [102]);
   });
 
-  test('onCreated 時点で URL が空のタブは初回 onUpdated で chrome://newtab/ が確定したときのみ遷移する', async () => {
+  test('tabs.create 失敗時は元タブを閉じずに false を返し、tabs.remove 失敗時も安全に true を返す', async () => {
     mock.resetAll();
     newTabMod.clearPendingNewTabTracking();
     storageMod.updateSyncEnabledCache(false);
     storageMod.updateOpenNickmarkOnNewTabCache(true);
 
-    const createdRes = await newTabMod.handleNewTabCreated({ id: 201 });
+    mock.setTabsCreateError(new Error('Window closed'));
+    const failedRes = await newTabMod.handleNewTabCreated({
+      id: 103,
+      windowId: 10,
+      index: 0,
+      active: true,
+      pendingUrl: 'chrome://newtab/'
+    });
+    assert.equal(failedRes, false);
+    assert.equal(mock.callLog.tabsRemove.length, 0);
+
+    mock.resetAll();
+    storageMod.updateSyncEnabledCache(false);
+    storageMod.updateOpenNickmarkOnNewTabCache(true);
+    mock.setTabsRemoveError(new Error('No tab with id'));
+    const partialRes = await newTabMod.handleNewTabCreated({
+      id: 104,
+      windowId: 10,
+      index: 1,
+      active: false,
+      pendingUrl: 'chrome://newtab/'
+    });
+    assert.equal(partialRes, true);
+    assert.equal(mock.callLog.tabsCreate[0].active, false);
+  });
+
+  test('onCreated 時点で URL が空のタブは初回 onUpdated で chrome://newtab/ が確定したときのみ差し替える', async () => {
+    mock.resetAll();
+    newTabMod.clearPendingNewTabTracking();
+    storageMod.updateSyncEnabledCache(false);
+    storageMod.updateOpenNickmarkOnNewTabCache(true);
+
+    const createdRes = await newTabMod.handleNewTabCreated({ id: 201, windowId: 10, index: 4 });
     assert.equal(createdRes, false);
-    assert.equal(mock.callLog.tabsUpdate.length, 0);
+    assert.equal(mock.callLog.tabsCreate.length, 0);
 
     const updatedRes = await newTabMod.handleNewTabUpdated(
       201,
       { url: 'chrome://newtab/' },
-      { id: 201, url: 'chrome://newtab/' }
+      { id: 201, windowId: 10, index: 4, active: true, url: 'chrome://newtab/' }
     );
     assert.equal(updatedRes, true);
-    assert.equal(mock.callLog.tabsUpdate.length, 1);
-    assert.equal(mock.callLog.tabsUpdate[0].tabId, 201);
+    assert.deepEqual(mock.callLog.order, ['create', 'remove']);
+    assert.deepEqual(mock.callLog.tabsCreate[0], {
+      url: 'chrome-extension://test-extension-id/newtab.html',
+      active: true,
+      windowId: 10,
+      index: 4
+    });
+    assert.deepEqual(mock.callLog.tabsRemove, [201]);
 
     // 追跡解除後の onUpdated では再発火しない
     const secondRes = await newTabMod.handleNewTabUpdated(
       201,
       { url: 'chrome://newtab/' },
-      { id: 201, url: 'chrome://newtab/' }
+      { id: 201, windowId: 10, index: 4, active: true, url: 'chrome://newtab/' }
     );
     assert.equal(secondRes, false);
-    assert.equal(mock.callLog.tabsUpdate.length, 1);
+    assert.equal(mock.callLog.tabsCreate.length, 1);
   });
 
-  test('リンクからの新規タブ・明示 URL・既存タブの手動遷移・newtab.html 自身はリダイレクトしない', async () => {
+  test('リンクからの新規タブ・明示 URL・既存タブの手動遷移・newtab.html 自身は差し替えない', async () => {
     mock.resetAll();
     newTabMod.clearPendingNewTabTracking();
     storageMod.updateSyncEnabledCache(false);
@@ -391,7 +464,8 @@ describe('新しいタブ自動遷移ハンドラ (handleNewTabCreated / handleN
       false
     );
 
-    assert.equal(mock.callLog.tabsUpdate.length, 0);
+    assert.equal(mock.callLog.tabsCreate.length, 0);
+    assert.equal(mock.callLog.tabsRemove.length, 0);
   });
 });
 
