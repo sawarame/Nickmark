@@ -23,9 +23,19 @@
     >
     <!-- 検索入力ヘッダーエリア -->
     <div class="palette-search-bar">
-      <!-- コマンド入力モード時は >_ アイコン、通常検索時は虫眼鏡アイコンを表示する -->
+      <!-- 検索モードおよびコマンド入力に応じた先頭アイコンを表示する -->
+      <i
+        v-if="searchMode === 'tabs'"
+        class="pi pi-window-maximize search-leading-icon"
+        aria-hidden="true"
+      />
+      <i
+        v-else-if="searchMode === 'history'"
+        class="pi pi-history search-leading-icon"
+        aria-hidden="true"
+      />
       <CommandPromptIcon
-        v-if="isCommandInput"
+        v-else-if="isCommandInput"
         class="search-leading-icon"
       />
       <i
@@ -33,11 +43,25 @@
         class="pi pi-search search-leading-icon"
         aria-hidden="true"
       />
+      <!-- 専用検索モード表示チップ（クリックで通常検索へ戻る、Tab移動対象外） -->
+      <button
+        v-if="isDedicatedMode"
+        type="button"
+        class="search-mode-chip"
+        tabindex="-1"
+        :aria-label="tr('popupExitSearchModeTooltip') || '通常検索に戻る (Esc / Backspace)'"
+        v-tooltip.bottom="tr('popupExitSearchModeTooltip') || '通常検索に戻る (Esc / Backspace)'"
+        @mousedown.prevent
+        @click="resetSearchMode"
+      >
+        <span class="search-mode-chip-label">{{ activeModeBadgeLabel }}</span>
+        <i class="pi pi-times search-mode-chip-close" aria-hidden="true" />
+      </button>
       <InputText
         ref="searchInputRef"
         v-model="query"
         class="palette-input"
-        :placeholder="tr('popupPlaceholder') || 'ニックネーム検索 または :add / :rm ...'"
+        :placeholder="searchPlaceholder"
         autofocus
         autocomplete="off"
         spellcheck="false"
@@ -144,9 +168,9 @@
       </div>
 
       <template v-for="(item, index) in items" :key="item.id">
-        <!-- 開いているタブ候補セクション見出し（ブックマーク候補との境界に表示） -->
+        <!-- 開いているタブ候補セクション見出し（通常検索時のみ表示） -->
         <div
-          v-if="index === bookmarkItems.length && openTabItems.length > 0"
+          v-if="searchMode === 'all' && index === bookmarkItems.length && openTabItems.length > 0"
           class="palette-section-header"
           role="presentation"
         >
@@ -154,9 +178,13 @@
           <span>{{ tr('popupOpenTabsSectionTitle') || '開いているタブ' }}</span>
         </div>
 
-        <!-- ブラウザ履歴候補セクション見出し（ブックマーク／開いているタブ候補との境界に表示） -->
+        <!-- ブラウザ履歴候補セクション見出し（通常検索時のみ表示） -->
         <div
-          v-if="index === bookmarkItems.length + openTabItems.length && historyItems.length > 0"
+          v-if="
+            searchMode === 'all' &&
+            index === bookmarkItems.length + openTabItems.length &&
+            historyItems.length > 0
+          "
           class="palette-section-header"
           role="presentation"
         >
@@ -264,10 +292,13 @@ import {
   DEFAULT_OPEN_TAB_SEARCH_ENABLED,
   DEFAULT_SWITCH_TO_EXISTING_TAB,
   ENABLED_PRESETS_STORAGE_KEY,
+  MAX_DEDICATED_HISTORY_SUGGESTIONS,
+  MAX_HISTORY_SUGGESTIONS,
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
   OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
   PaletteItem,
+  PopupSearchMode,
   PresetId,
   RuntimeMessage,
   SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
@@ -305,6 +336,12 @@ import {
   isPresetMdlinkUrl
 } from './shared/presets';
 import { buildPaletteSuggestions, findNicknamesForUrl } from './shared/search';
+import {
+  canCycleSearchModeForQuery,
+  cycleSearchMode,
+  normalizeSearchMode,
+  SearchModeAvailability
+} from './shared/searchMode';
 import {
   getEnabledPresetIds,
   getMaxBatchOpenTabs,
@@ -370,6 +407,7 @@ interface FeedbackState {
 
 // 検索・候補状態
 const query = ref('');
+const searchMode = ref<PopupSearchMode>('all');
 const selectedIndex = ref(0);
 const bookmarksSnapshot = ref<Record<string, BookmarkEntry[]>>({});
 const enabledPresetIds = ref<PresetId[]>([]);
@@ -458,13 +496,61 @@ let feedbackDismissTimer: ReturnType<typeof setTimeout> | null = null;
 let historyDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let historyRequestSeq = 0;
 let lastSyncQuery = '';
+let lastSyncMode: PopupSearchMode = 'all';
 
 /**
- * 現在の入力がコマンドモード（`:` または `;` 開始）かどうかを判定します。
+ * 各専用検索モードの現在の利用可否（設定および権限状態）を算出します。
+ * @returns 開いているタブ検索・ブラウザ履歴検索の有効状態オブジェクト
+ */
+const searchModeAvailability = computed((): SearchModeAvailability => {
+  return {
+    openTabSearchEnabled: openTabSearchEnabled.value,
+    historySearchActive: isHistorySearchActive.value
+  };
+});
+
+/**
+ * 現在、専用検索モード（開いているタブ検索またはブラウザ履歴検索）がアクティブかを返します。
+ * @returns 専用検索モード中の場合は true
+ */
+const isDedicatedMode = computed((): boolean => {
+  return searchMode.value !== 'all';
+});
+
+/**
+ * 検索バーのモードチップに表示する現在の専用モード名を返します。
+ * @returns ローカライズ済みのモード名（通常検索時は空文字）
+ */
+const activeModeBadgeLabel = computed((): string => {
+  if (searchMode.value === 'tabs') {
+    return tr('popupOpenTabsSectionTitle') || '開いているタブ';
+  }
+  if (searchMode.value === 'history') {
+    return tr('popupHistorySectionTitle') || 'ブラウザ履歴';
+  }
+  return '';
+});
+
+/**
+ * 現在の検索モードに応じた入力欄プレースホルダー文言を返します。
+ * @returns ローカライズ済みのプレースホルダー文字列
+ */
+const searchPlaceholder = computed((): string => {
+  if (searchMode.value === 'tabs') {
+    return tr('popupTabsModePlaceholder') || '開いているタブを検索...';
+  }
+  if (searchMode.value === 'history') {
+    return tr('popupHistoryModePlaceholder') || 'ブラウザ履歴を検索...';
+  }
+  return tr('popupPlaceholder') || 'ニックネーム検索 または :add / :rm ...';
+});
+
+/**
+ * 現在の入力がコマンドモード（通常検索時かつ `:` または `;` 開始）かどうかを判定します。
  * @returns コマンド入力中の場合は true
  */
 const isCommandInput = computed((): boolean => {
-  return isCommandPrefixQuery(query.value);
+  return searchMode.value === 'all' && isCommandPrefixQuery(query.value);
 });
 
 /**
@@ -483,11 +569,11 @@ const searchableBookmarks = computed((): Record<string, BookmarkEntry[]> => {
 
 /**
  * 検索入力文字列に基づいて同期算出されるブックマーク・コマンド候補リストを返します。
- * 通常検索時はプリセットを合成した辞書を用い、`:` コマンド入力時はユーザー登録ブックマークのみを参照します。
- * 入力が空の場合は空配列を返します。
+ * 専用検索モード（タブ／履歴）中、または入力が空の場合は空配列を返します。
  * @returns ブックマーク・コマンド系パレット候補アイテム配列
  */
 const bookmarkItems = computed((): PaletteItem[] => {
+  if (searchMode.value !== 'all') return [];
   const targetBookmarks = isCommandInput.value
     ? bookmarksSnapshot.value
     : searchableBookmarks.value;
@@ -498,13 +584,26 @@ const bookmarkItems = computed((): PaletteItem[] => {
 });
 
 /**
- * 通常検索時に起動時取得した全ウィンドウのタブスナップショットから同期算出される「開いているタブ」候補リストを返します。
- * 設定 OFF 時や確認ダイアログ表示中、コマンド入力・末尾 `/` フォルダ指定時は空配列を返します。
+ * 起動時取得した全ウィンドウのタブスナップショットから同期算出される「開いているタブ」候補リストを返します。
+ * タブ専用モード時は空クエリでも上限なしで全件対象とし、通常検索時は設定 ON かつ通常クエリ時のみ最大 10 件を返します。
  * @returns 開いているタブ系パレット候補アイテム配列
  */
 const openTabItems = computed((): PaletteItem[] => {
   void i18nVersion.value;
   if (!openTabSearchEnabled.value || pendingBatchConfirm.value) return [];
+  if (searchMode.value === 'history') return [];
+
+  if (searchMode.value === 'tabs') {
+    return buildOpenTabPaletteItems(openTabsSnapshot.value, query.value, {
+      currentTabId: currentTab.value?.id,
+      currentWindowId: currentTab.value?.windowId,
+      limit: null,
+      allowEmptyQuery: true,
+      ignoreSpecialPrefixes: true,
+      includeTypeTag: false
+    });
+  }
+
   return buildOpenTabPaletteItems(openTabsSnapshot.value, query.value, {
     currentTabId: currentTab.value?.id,
     currentWindowId: currentTab.value?.windowId
@@ -531,21 +630,22 @@ const items = computed((): PaletteItem[] => {
 
 /**
  * 候補リストエリアを表示すべきかどうかを判定します。
- * 入力が 1 文字以上あり、確認ダイアログ表示中でない場合に true を返します。
+ * 専用検索モード中は空入力でも表示し、通常検索モードでは 1 文字以上の入力がある場合に表示します。
  * @returns リスト表示条件を満たす場合は true
  */
 const shouldShowList = computed((): boolean => {
-  return query.value.trim().length > 0 && !pendingBatchConfirm.value;
+  if (pendingBatchConfirm.value) return false;
+  return searchMode.value !== 'all' || query.value.trim().length > 0;
 });
 
 /**
  * `:add` / `:a` コマンド入力時に現在開いているタブがすでにブックマーク登録済みである場合、
  * その登録済みニックネーム一覧を含むお知らせメッセージを算出します。
- * 単独の `:` 入力時や直接 URL／ブックマークレット指定時、または別コマンド入力時は null を返します。
+ * 単独の `:` 入力時や直接 URL／ブックマークレット指定時、専用モード中、または別コマンド入力時は null を返します。
  * @returns 既登録通知メッセージ文字列（未該当時は null）
  */
 const alreadyBookmarkedNotice = computed((): string | null => {
-  if (isNewTabMode.value || !shouldShowList.value) return null;
+  if (isNewTabMode.value || searchMode.value !== 'all' || !shouldShowList.value) return null;
 
   const firstToken = query.value.trimStart().split(/\s+/)[0] || '';
   if (firstToken.length < 2) return null;
@@ -587,11 +687,12 @@ const currentTipText = computed((): string => {
 
 /**
  * 空白状態向けの Tips エリアを表示すべきかどうかを判定します。
- * 多言語辞書の読み込みが完了し、検索欄が空で、通知および確認ダイアログが表示されていない場合に true を返します。
+ * 通常検索モードかつ多言語辞書の読み込みが完了し、検索欄が空で、通知および確認ダイアログが表示されていない場合に true を返します。
  * @returns Tips 表示条件を満たす場合は true
  */
 const shouldShowTips = computed((): boolean => {
   return (
+    searchMode.value === 'all' &&
     query.value.trim().length === 0 &&
     !pendingBatchConfirm.value &&
     !feedback.value &&
@@ -620,14 +721,24 @@ const clearHistoryDebounceTimer = (): void => {
   }
 };
 
+// 設定や権限の変更により現在表示中の専用検索モードが無効化された場合は自動で通常検索へ戻す
+watch(searchModeAvailability, availability => {
+  const normalized = normalizeSearchMode(searchMode.value, availability);
+  if (normalized !== searchMode.value) {
+    searchMode.value = normalized;
+  }
+});
+
 // 同期候補（ブックマーク・コマンド・開いているタブ）の変化時はポインターホバーを抑止し、
-// クエリ変更時は先頭へリセット、同一クエリ内での非同期初期到着や設定同期時は既存選択位置を可能な限り維持する
+// クエリまたはモード変更時は先頭へリセット、同一条件内での非同期初期到着や設定同期時は既存選択位置を可能な限り維持する
 watch(syncItems, (newSyncItems, oldSyncItems) => {
-  const queryChanged = query.value !== lastSyncQuery;
+  const queryOrModeChanged =
+    query.value !== lastSyncQuery || searchMode.value !== lastSyncMode;
   lastSyncQuery = query.value;
+  lastSyncMode = searchMode.value;
 
   const prevSelectedId =
-    !queryChanged && selectedIndex.value >= 0
+    !queryOrModeChanged && selectedIndex.value >= 0
       ? (oldSyncItems?.[selectedIndex.value]?.id ?? items.value[selectedIndex.value]?.id)
       : undefined;
 
@@ -644,13 +755,27 @@ watch(syncItems, (newSyncItems, oldSyncItems) => {
   selectedIndex.value = newSyncItems.length > 0 ? 0 : -1;
 });
 
-// 通常検索入力に応じて非同期でブラウザ履歴を検索し、レースコンディションを防ぎつつ候補下部に結合する
+// 検索入力および検索モードに応じて非同期でブラウザ履歴を検索し、レースコンディションを防ぎつつ候補へ反映する
 watch(
-  [query, isHistorySearchActive, pendingBatchConfirm, bookmarkItems, openTabItems],
-  ([newQuery, historyActive, batchConfirm, currentBookmarks, currentOpenTabs]) => {
+  [query, searchMode, isHistorySearchActive, pendingBatchConfirm, bookmarkItems, openTabItems],
+  ([newQuery, currentMode, historyActive, batchConfirm, currentBookmarks, currentOpenTabs]) => {
     clearHistoryDebounceTimer();
 
-    if (!historyActive || !!batchConfirm || !shouldSearchHistoryForQuery(newQuery)) {
+    const isDedicatedHistory = currentMode === 'history';
+    const historyOptions = isDedicatedHistory
+      ? {
+          allowEmptyQuery: true,
+          ignoreSpecialPrefixes: true,
+          includeTypeTag: false
+        }
+      : {};
+
+    if (
+      currentMode === 'tabs' ||
+      !historyActive ||
+      !!batchConfirm ||
+      !shouldSearchHistoryForQuery(newQuery, historyOptions)
+    ) {
       historyRequestSeq += 1;
       isHistorySearchPending.value = false;
       if (historyItems.value.length > 0) {
@@ -661,21 +786,35 @@ watch(
 
     const seq = ++historyRequestSeq;
     isHistorySearchPending.value = true;
-    const excludeUrls = [
-      ...currentBookmarks
-        .filter(item => item.kind === 'bookmark')
-        .map(item => item.executeValue),
-      ...currentOpenTabs.map(item => item.executeValue)
-    ];
+    // 専用履歴モード時はブックマークや開いているタブとの重複除外を行わず最大 50 件取得する
+    const excludeUrls = isDedicatedHistory
+      ? []
+      : [
+          ...currentBookmarks
+            .filter(item => item.kind === 'bookmark')
+            .map(item => item.executeValue),
+          ...currentOpenTabs.map(item => item.executeValue)
+        ];
+    const limit = isDedicatedHistory
+      ? MAX_DEDICATED_HISTORY_SUGGESTIONS
+      : MAX_HISTORY_SUGGESTIONS;
+    // 専用履歴モードの空クエリ切替時は待機時間なしで直近履歴を即時取得する
+    const debounceMs =
+      isDedicatedHistory && newQuery.trim().length === 0 ? 0 : HISTORY_SEARCH_DEBOUNCE_MS;
 
-    historyDebounceTimer = setTimeout(async () => {
-      historyDebounceTimer = null;
-      const fetched = await searchHistoryPaletteItems(newQuery, excludeUrls);
+    const executeHistoryFetch = async (): Promise<void> => {
+      const fetched = await searchHistoryPaletteItems(
+        newQuery,
+        excludeUrls,
+        limit,
+        historyOptions
+      );
       if (seq !== historyRequestSeq) return;
       if (
+        searchMode.value !== currentMode ||
         !isHistorySearchActive.value ||
         pendingBatchConfirm.value ||
-        !shouldSearchHistoryForQuery(query.value)
+        !shouldSearchHistoryForQuery(query.value, historyOptions)
       ) {
         isHistorySearchPending.value = false;
         historyItems.value = [];
@@ -697,7 +836,16 @@ watch(
       } else {
         selectedIndex.value = items.value.length > 0 ? 0 : -1;
       }
-    }, HISTORY_SEARCH_DEBOUNCE_MS);
+    };
+
+    if (debounceMs === 0) {
+      void executeHistoryFetch();
+    } else {
+      historyDebounceTimer = setTimeout(() => {
+        historyDebounceTimer = null;
+        void executeHistoryFetch();
+      }, debounceMs);
+    }
   }
 );
 
@@ -882,6 +1030,51 @@ const moveSelection = (delta: number): void => {
       el.scrollIntoView({ block: 'nearest' });
     }
   });
+};
+
+/**
+ * 専用検索モードを解除して通常検索モード（`'all'`）へ戻し、検索入力欄へフォーカスを維持します。
+ * @returns なし
+ */
+const resetSearchMode = (): void => {
+  if (searchMode.value === 'all') return;
+  suppressPointerHover();
+  clearFeedbackDismissTimer();
+  feedback.value = null;
+  searchMode.value = 'all';
+  selectedIndex.value = 0;
+  void focusSearchInput();
+};
+
+/**
+ * 検索モードを指定方向（`Tab`: `+1`、`Shift+Tab`: `-1`）へ切り替え、必要に応じて空入力を正規化します。
+ * @param direction - 切り替え方向（`1`: 順方向、`-1`: 逆方向）
+ * @returns モードが変更された場合は true
+ */
+const switchSearchMode = (direction: 1 | -1): boolean => {
+  const nextMode = cycleSearchMode(
+    searchMode.value,
+    searchModeAvailability.value,
+    direction
+  );
+  if (nextMode === searchMode.value) {
+    return false;
+  }
+
+  suppressPointerHover();
+  clearFeedbackDismissTimer();
+  feedback.value = null;
+  // 空白のみが入力されていた場合は空文字に正規化してから専用モードへ遷移する
+  if (query.value !== '') {
+    query.value = '';
+  }
+  searchMode.value = nextMode;
+  selectedIndex.value = 0;
+  if (listContainerRef.value) {
+    listContainerRef.value.scrollTop = 0;
+  }
+  void focusSearchInput();
+  return true;
 };
 
 /**
@@ -1374,7 +1567,7 @@ const executeSelectedOrQuery = async (event: KeyboardEvent): Promise<void> => {
   const trimmed = query.value.trim();
   if (!trimmed) return;
 
-  if (isCommandPrefixQuery(trimmed)) {
+  if (searchMode.value === 'all' && isCommandPrefixQuery(trimmed)) {
     await runCommandInPopup(trimmed);
   } else {
     feedback.value = {
@@ -1427,7 +1620,7 @@ const cancelBatchOpen = async (): Promise<void> => {
 };
 
 /**
- * 検索入力欄上のキー操作（IME ガード、候補移動、Tab 補完、Enter 実行）を処理します。
+ * 検索入力欄上のキー操作（IME ガード、候補移動、空入力時の Tab/Shift+Tab モード切替、Tab 補完、空入力時の Backspace モード解除、Enter 実行）を処理します。
  * @param event - キーボードイベント
  * @returns なし
  */
@@ -1449,7 +1642,26 @@ const handleInputKeyDown = (event: KeyboardEvent): void => {
 
   if (event.key === 'Tab') {
     event.preventDefault();
-    applyTabCompletion();
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (canCycleSearchModeForQuery(query.value)) {
+        switchSearchMode(event.shiftKey ? -1 : 1);
+      } else if (searchMode.value === 'all' && !event.shiftKey) {
+        applyTabCompletion();
+      }
+    }
+    return;
+  }
+
+  if (
+    event.key === 'Backspace' &&
+    searchMode.value !== 'all' &&
+    query.value === '' &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey
+  ) {
+    event.preventDefault();
+    resetSearchMode();
     return;
   }
 
@@ -1460,7 +1672,7 @@ const handleInputKeyDown = (event: KeyboardEvent): void => {
 };
 
 /**
- * ポップアップ全体のグローバルキー操作（Esc クローズ、確認ダイアログ上の Enter/Esc）を処理します。
+ * ポップアップ全体のグローバルキー操作（Esc によるモード解除・クローズ、確認ダイアログ上の Enter/Esc）を処理します。
  * @param event - キーボードイベント
  * @returns なし
  */
@@ -1482,6 +1694,17 @@ const handleGlobalKeyDown = (event: KeyboardEvent): void => {
 
   if (event.key === 'Escape') {
     event.preventDefault();
+    if (searchMode.value !== 'all') {
+      clearFeedbackDismissTimer();
+      feedback.value = null;
+      searchMode.value = 'all';
+      if (isNewTabMode.value) {
+        query.value = '';
+        selectedIndex.value = 0;
+      }
+      void focusSearchInput();
+      return;
+    }
     if (isNewTabMode.value) {
       clearFeedbackDismissTimer();
       feedback.value = null;
@@ -1536,6 +1759,10 @@ const handlePopupStorageChanged = async (
   }
   if (changes[OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY] || changes.isSyncEnabled) {
     openTabSearchEnabled.value = await getOpenTabSearchEnabled(true);
+  }
+  if (area === 'local' && changes.historySearchEnabled) {
+    const enabled = !!changes.historySearchEnabled.newValue;
+    isHistorySearchActive.value = enabled ? await hasHistoryPermission() : false;
   }
   if (changes[THEME_COLOR_STORAGE_KEY] || changes.isSyncEnabled) {
     const nextThemeColor = await getThemeColor(true);
@@ -1760,6 +1987,41 @@ onUnmounted(() => {
   color: var(--p-primary-color, #10b981);
   flex-shrink: 0;
   margin-left: 0.25rem;
+}
+
+.search-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.48rem;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--p-primary-color, #10b981) 30%, transparent);
+  background-color: color-mix(in srgb, var(--p-primary-color, #10b981) 14%, transparent);
+  color: var(--p-primary-color, #10b981);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.search-mode-chip:hover {
+  background-color: color-mix(in srgb, var(--p-primary-color, #10b981) 22%, transparent);
+  border-color: color-mix(in srgb, var(--p-primary-color, #10b981) 45%, transparent);
+}
+
+.search-mode-chip-label {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-mode-chip-close {
+  font-size: 0.65rem;
+  opacity: 0.8;
 }
 
 .palette-input {

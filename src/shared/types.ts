@@ -400,14 +400,27 @@ export interface ColumnFilterQueries {
 }
 
 /**
- * ポップアップに同時表示する開いているタブ候補の最大件数
+ * コマンドパレットの検索モード種別
+ * - `'all'`: 通常検索（ブックマーク・コマンド・開いているタブ・履歴を統合検索）
+ * - `'tabs'`: 開いているタブ専用検索モード
+ * - `'history'`: ブラウザ履歴専用検索モード
+ */
+export type PopupSearchMode = 'all' | 'tabs' | 'history';
+
+/**
+ * ポップアップに同時表示する開いているタブ候補の最大件数（通常検索モード時）
  */
 export const MAX_OPEN_TAB_SUGGESTIONS = 10;
 
 /**
- * ポップアップに同時表示するブラウザ履歴候補の最大件数
+ * ポップアップに同時表示するブラウザ履歴候補の最大件数（通常検索モード時）
  */
 export const MAX_HISTORY_SUGGESTIONS = 10;
+
+/**
+ * ブラウザ履歴専用検索モード時に同時表示する履歴候補の最大件数
+ */
+export const MAX_DEDICATED_HISTORY_SUGGESTIONS = 50;
 
 /**
  * インポート対象ファイルの判別済みフォーマット種別

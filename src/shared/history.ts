@@ -14,6 +14,18 @@ import {
 const HISTORY_FETCH_BUFFER_LIMIT = 30;
 
 /**
+ * ブラウザ履歴検索時の動作オプション
+ */
+export interface HistorySearchOptions {
+  /** 空文字・空白のみのクエリでも直近の履歴一覧を取得するか（専用履歴検索モード向け、既定: `false`） */
+  allowEmptyQuery?: boolean;
+  /** `:` / `;` / 末尾 `/` 等の特殊記号クエリをそのまま履歴検索語として扱うか（専用履歴検索モード向け、既定: `false`） */
+  ignoreSpecialPrefixes?: boolean;
+  /** 候補アイテムに種別タグ（`履歴`）を付与するか（既定: `true`） */
+  includeTypeTag?: boolean;
+}
+
+/**
  * 拡張機能にブラウザ履歴アクセス権限（`history`）が付与されているかを確認します。
  * API が利用できない場合や確認中に例外が発生した場合は安全に `false` を返します。
  * @returns 履歴権限が付与されている場合は true、未付与またはエラー時は false
@@ -61,29 +73,43 @@ export async function getEffectiveHistorySearchEnabled(): Promise<boolean> {
 }
 
 /**
- * 検索入力文字列がブラウザ履歴検索の対象となる通常クエリかどうかを判定します。
- * 空文字、空白のみ、スラッシュのみ、`:` / `;` コマンド入力、および末尾 `/` のフォルダ一括指定時は `false` を返します。
+ * 検索入力文字列がブラウザ履歴検索の対象となるクエリかどうかを判定します。
+ * 通常検索時は空文字・空白のみ・スラッシュのみ・`:` / `;` コマンド入力・末尾 `/` フォルダ指定を除外します。
+ * 専用履歴検索モード用のオプション指定時は空クエリや特殊記号入りクエリも検索対象として許可します。
  * @param rawQuery - 検索欄の入力文字列
+ * @param options - 空クエリ・特殊記号許可の動作オプション（任意）
  * @returns 履歴検索を実行すべき場合は true、除外すべき場合は false
  */
-export function shouldSearchHistoryForQuery(rawQuery: string): boolean {
+export function shouldSearchHistoryForQuery(
+  rawQuery: string,
+  options: Pick<HistorySearchOptions, 'allowEmptyQuery' | 'ignoreSpecialPrefixes'> = {}
+): boolean {
+  const trimmed = stripZeroWidthChars(rawQuery).trim();
+  if (!trimmed) {
+    return !!options.allowEmptyQuery;
+  }
+  if (options.ignoreSpecialPrefixes) {
+    return true;
+  }
   return isRegularSearchQuery(rawQuery);
 }
 
 /**
- * ブラウザ閲覧履歴を検索し、ブックマーク候補と重複しないコマンドパレット用履歴アイテム配列を構築します。
+ * ブラウザ閲覧履歴を検索し、重複を除外したコマンドパレット用履歴アイテム配列を構築します。
  * `startTime: 0` を指定して過去 24 時間に限らず全履歴期間を検索対象とします。
  * @param rawQuery - 検索欄の入力文字列
- * @param excludeUrls - 上部のブックマーク候補に表示済みの URL 一覧（重複除外用）
+ * @param excludeUrls - 上部の他候補に表示済みの URL 一覧（重複除外用。専用モード時は空配列を渡す）
  * @param limit - 返却する履歴候補の最大件数（デフォルト: `MAX_HISTORY_SUGGESTIONS`）
+ * @param options - 空クエリ許可・特殊記号許可・種別タグ表示のオプション（任意）
  * @returns 変換された `PaletteItem[]`（エラー時や対象外クエリ時は空配列）
  */
 export async function searchHistoryPaletteItems(
   rawQuery: string,
   excludeUrls: string[],
-  limit: number = MAX_HISTORY_SUGGESTIONS
+  limit: number = MAX_HISTORY_SUGGESTIONS,
+  options: HistorySearchOptions = {}
 ): Promise<PaletteItem[]> {
-  if (!shouldSearchHistoryForQuery(rawQuery)) return [];
+  if (!shouldSearchHistoryForQuery(rawQuery, options)) return [];
   if (limit <= 0) return [];
   if (!(await hasHistoryPermission())) return [];
 
@@ -108,7 +134,8 @@ export async function searchHistoryPaletteItems(
 
     const seenSet = new Set<string>();
     const items: PaletteItem[] = [];
-    const historyTag = t('popupHistoryTag') || '履歴';
+    const includeTypeTag = options.includeTypeTag ?? true;
+    const historyTag = includeTypeTag ? (t('popupHistoryTag') || '履歴') : undefined;
 
     for (const entry of historyEntries) {
       const url = entry.url?.trim();
