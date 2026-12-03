@@ -758,5 +758,14 @@
   },
   "newTabBookmarkletNotSupported": {
     "message": "Bookmarklets cannot be executed on the New Tab page. Please run them from the popup on the target page."
+  },
+  "popupTabsModePlaceholder": {
+    "message": "Search open tabs..."
+  },
+  "popupHistoryModePlaceholder": {
+    "message": "Search browser history..."
+  },
+  "popupTipSearchMode": {
+    "message": "Press Tab on an empty search box to switch between Open Tabs and Browser History search modes (Shift+Tab reverses, Esc / Backspace exits)."
   }
 }

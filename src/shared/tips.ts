@@ -51,6 +51,11 @@ export const POPUP_TIPS: readonly TipEntry[] = [
     id: 'presets',
     messageKey: 'popupTipPresets',
     icon: 'pi-lightbulb'
+  },
+  {
+    id: 'search-mode',
+    messageKey: 'popupTipSearchMode',
+    icon: 'pi-lightbulb'
   }
 ];
 

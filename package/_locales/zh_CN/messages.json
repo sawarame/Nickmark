@@ -758,5 +758,14 @@
   },
   "newTabBookmarkletNotSupported": {
     "message": "无法在新标签页上运行小书签。请在目标页面中通过命令面板弹窗执行。"
+  },
+  "popupTabsModePlaceholder": {
+    "message": "搜索已打开的标签页..."
+  },
+  "popupHistoryModePlaceholder": {
+    "message": "搜索浏览器历史记录..."
+  },
+  "popupTipSearchMode": {
+    "message": "在搜索框为空时按 Tab 键，可切换至已打开标签页搜索或浏览器历史记录搜索模式（Shift+Tab 反向切换，Esc / Backspace 退出）。"
   }
 }

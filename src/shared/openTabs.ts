@@ -16,8 +16,14 @@ export interface OpenTabSearchOptions {
   currentTabId?: number;
   /** 現在のウィンドウ ID（指定時は同一ウィンドウ内のタブを優先表示する） */
   currentWindowId?: number;
-  /** 返却するタブ候補の最大件数（デフォルト: `MAX_OPEN_TAB_SUGGESTIONS`） */
-  limit?: number;
+  /** 返却するタブ候補の最大件数（`null` 指定時は上限なし全件返却、既定: `MAX_OPEN_TAB_SUGGESTIONS`） */
+  limit?: number | null;
+  /** 空文字・空白のみのクエリでも有効な全タブを返すか（専用タブ検索モード向け、既定: `false`） */
+  allowEmptyQuery?: boolean;
+  /** `:` / `;` / 末尾 `/` 等の特殊記号クエリを通常検索語として扱うか（専用タブ検索モード向け、既定: `false`） */
+  ignoreSpecialPrefixes?: boolean;
+  /** 候補アイテムに種別タグ（`タブ`）を付与するか（既定: `true`） */
+  includeTypeTag?: boolean;
 }
 
 /**
@@ -75,19 +81,26 @@ export function filterAndSortOpenTabs(
   rawQuery: string,
   options: OpenTabSearchOptions = {}
 ): chrome.tabs.Tab[] {
-  const limit = options.limit ?? MAX_OPEN_TAB_SUGGESTIONS;
-  if (limit <= 0 || !isRegularSearchQuery(rawQuery)) {
+  const limit =
+    options.limit === null
+      ? Number.POSITIVE_INFINITY
+      : (options.limit ?? MAX_OPEN_TAB_SUGGESTIONS);
+  if (limit <= 0) {
     return [];
   }
 
-  const tokens = stripZeroWidthChars(rawQuery)
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (tokens.length === 0) {
+  const trimmed = stripZeroWidthChars(rawQuery).trim();
+  if (!trimmed) {
+    if (!options.allowEmptyQuery) {
+      return [];
+    }
+  } else if (!options.ignoreSpecialPrefixes && !isRegularSearchQuery(rawQuery)) {
     return [];
   }
+
+  const tokens = trimmed
+    ? trimmed.toLowerCase().split(/\s+/).filter(Boolean)
+    : [];
 
   const { currentTabId, currentWindowId } = options;
 
@@ -97,6 +110,8 @@ export function filterAndSortOpenTabs(
 
     const tabUrl = resolveTabUrl(tab);
     if (!tabUrl) return false;
+
+    if (tokens.length === 0) return true;
 
     const titleLower = (tab.title || '').toLowerCase();
     const rawUrlLower = tabUrl.toLowerCase();
@@ -128,7 +143,7 @@ export function filterAndSortOpenTabs(
     return aId - bId;
   });
 
-  return matched.slice(0, limit);
+  return Number.isFinite(limit) ? matched.slice(0, limit) : matched;
 }
 
 /**
@@ -147,7 +162,8 @@ export function buildOpenTabPaletteItems(
   const matchedTabs = filterAndSortOpenTabs(tabs, rawQuery, options);
   if (matchedTabs.length === 0) return [];
 
-  const tabTag = t('popupOpenTabTag') || 'タブ';
+  const includeTypeTag = options.includeTypeTag ?? true;
+  const tabTag = includeTypeTag ? (t('popupOpenTabTag') || 'タブ') : undefined;
 
   return matchedTabs.map(tab => {
     const tabUrl = resolveTabUrl(tab);

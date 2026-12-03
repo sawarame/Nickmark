@@ -758,5 +758,14 @@
   },
   "newTabBookmarkletNotSupported": {
     "message": "無法在新分頁上執行小書籤。請在目標頁面透過命令面板彈出視窗執行。"
+  },
+  "popupTabsModePlaceholder": {
+    "message": "搜尋已開啟的分頁..."
+  },
+  "popupHistoryModePlaceholder": {
+    "message": "搜尋瀏覽紀錄..."
+  },
+  "popupTipSearchMode": {
+    "message": "在搜尋框為空時按 Tab 鍵，可切換至已開啟分頁搜尋或瀏覽紀錄搜尋模式（Shift+Tab 反向切換，Esc / Backspace 退出）。"
   }
 }

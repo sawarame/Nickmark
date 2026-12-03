@@ -758,5 +758,14 @@
   },
   "newTabBookmarkletNotSupported": {
     "message": "새 탭 페이지에서는 북마클릿을 실행할 수 없습니다. 대상 페이지에서 팝업을 열어 실행해 주세요."
+  },
+  "popupTabsModePlaceholder": {
+    "message": "열려 있는 탭 검색..."
+  },
+  "popupHistoryModePlaceholder": {
+    "message": "브라우저 방문 기록 검색..."
+  },
+  "popupTipSearchMode": {
+    "message": "검색창이 비어 있을 때 Tab 키를 누르면 열려 있는 탭 검색 및 브라우저 방문 기록 검색 모드로 전환할 수 있습니다(Shift+Tab 역순, Esc / Backspace 해제)."
   }
 }

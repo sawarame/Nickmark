@@ -758,5 +758,14 @@
   },
   "newTabBookmarkletNotSupported": {
     "message": "新しいタブページ上ではブックマークレットを実行できません。対象ページ上でポップアップから実行してください。"
+  },
+  "popupTabsModePlaceholder": {
+    "message": "開いているタブを検索..."
+  },
+  "popupHistoryModePlaceholder": {
+    "message": "ブラウザ履歴を検索..."
+  },
+  "popupTipSearchMode": {
+    "message": "何も入力せずに Tab キーを押すと、開いているタブ検索・ブラウザ履歴検索モードへ切り替えられます（Shift+Tab で逆順、Esc / Backspace で解除）。"
   }
 }
