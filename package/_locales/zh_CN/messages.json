@@ -765,9 +765,6 @@
   "popupHistoryModePlaceholder": {
     "message": "搜索浏览器历史记录..."
   },
-  "popupExitSearchModeTooltip": {
-    "message": "返回普通搜索 (Esc / Backspace)"
-  },
   "popupTipSearchMode": {
     "message": "在搜索框为空时按 Tab 键，可切换至已打开标签页搜索或浏览器历史记录搜索模式（Shift+Tab 反向切换，Esc / Backspace 退出）。"
   }

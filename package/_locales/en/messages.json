@@ -765,9 +765,6 @@
   "popupHistoryModePlaceholder": {
     "message": "Search browser history..."
   },
-  "popupExitSearchModeTooltip": {
-    "message": "Return to normal search (Esc / Backspace)"
-  },
   "popupTipSearchMode": {
     "message": "Press Tab on an empty search box to switch between Open Tabs and Browser History search modes (Shift+Tab reverses, Esc / Backspace exits)."
   }

@@ -399,7 +399,6 @@ describe('Tips・多言語定義・Popup.vue 統合チェック', () => {
     const requiredKeys = [
       'popupTabsModePlaceholder',
       'popupHistoryModePlaceholder',
-      'popupExitSearchModeTooltip',
       'popupTipSearchMode'
     ];
 
@@ -419,7 +418,8 @@ describe('Tips・多言語定義・Popup.vue 統合チェック', () => {
   test('src/Popup.vue に検索モード切り替えの主要 UI・キーボード・同期処理が実装されている', () => {
     const popupSource = fs.readFileSync(path.join(repoRoot, 'src', 'Popup.vue'), 'utf-8');
 
-    assert.ok(popupSource.includes('search-mode-chip'));
+    assert.ok(!popupSource.includes('search-mode-chip'));
+    assert.ok(popupSource.includes('searchPlaceholder'));
     assert.ok(popupSource.includes('canCycleSearchModeForQuery'));
     assert.ok(popupSource.includes('cycleSearchMode'));
     assert.ok(popupSource.includes('normalizeSearchMode'));

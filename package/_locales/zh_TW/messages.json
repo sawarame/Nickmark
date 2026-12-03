@@ -765,9 +765,6 @@
   "popupHistoryModePlaceholder": {
     "message": "搜尋瀏覽紀錄..."
   },
-  "popupExitSearchModeTooltip": {
-    "message": "返回一般搜尋 (Esc / Backspace)"
-  },
   "popupTipSearchMode": {
     "message": "在搜尋框為空時按 Tab 鍵，可切換至已開啟分頁搜尋或瀏覽紀錄搜尋模式（Shift+Tab 反向切換，Esc / Backspace 退出）。"
   }

@@ -43,20 +43,6 @@
         class="pi pi-search search-leading-icon"
         aria-hidden="true"
       />
-      <!-- 専用検索モード表示チップ（クリックで通常検索へ戻る、Tab移動対象外） -->
-      <button
-        v-if="isDedicatedMode"
-        type="button"
-        class="search-mode-chip"
-        tabindex="-1"
-        :aria-label="tr('popupExitSearchModeTooltip') || '通常検索に戻る (Esc / Backspace)'"
-        v-tooltip.bottom="tr('popupExitSearchModeTooltip') || '通常検索に戻る (Esc / Backspace)'"
-        @mousedown.prevent
-        @click="resetSearchMode"
-      >
-        <span class="search-mode-chip-label">{{ activeModeBadgeLabel }}</span>
-        <i class="pi pi-times search-mode-chip-close" aria-hidden="true" />
-      </button>
       <InputText
         ref="searchInputRef"
         v-model="query"
@@ -507,28 +493,6 @@ const searchModeAvailability = computed((): SearchModeAvailability => {
     openTabSearchEnabled: openTabSearchEnabled.value,
     historySearchActive: isHistorySearchActive.value
   };
-});
-
-/**
- * 現在、専用検索モード（開いているタブ検索またはブラウザ履歴検索）がアクティブかを返します。
- * @returns 専用検索モード中の場合は true
- */
-const isDedicatedMode = computed((): boolean => {
-  return searchMode.value !== 'all';
-});
-
-/**
- * 検索バーのモードチップに表示する現在の専用モード名を返します。
- * @returns ローカライズ済みのモード名（通常検索時は空文字）
- */
-const activeModeBadgeLabel = computed((): string => {
-  if (searchMode.value === 'tabs') {
-    return tr('popupOpenTabsSectionTitle') || '開いているタブ';
-  }
-  if (searchMode.value === 'history') {
-    return tr('popupHistorySectionTitle') || 'ブラウザ履歴';
-  }
-  return '';
 });
 
 /**
@@ -1987,41 +1951,6 @@ onUnmounted(() => {
   color: var(--p-primary-color, #10b981);
   flex-shrink: 0;
   margin-left: 0.25rem;
-}
-
-.search-mode-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.18rem 0.48rem;
-  border-radius: 9999px;
-  border: 1px solid color-mix(in srgb, var(--p-primary-color, #10b981) 30%, transparent);
-  background-color: color-mix(in srgb, var(--p-primary-color, #10b981) 14%, transparent);
-  color: var(--p-primary-color, #10b981);
-  font-size: 0.74rem;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-  flex-shrink: 0;
-  cursor: pointer;
-  user-select: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.search-mode-chip:hover {
-  background-color: color-mix(in srgb, var(--p-primary-color, #10b981) 22%, transparent);
-  border-color: color-mix(in srgb, var(--p-primary-color, #10b981) 45%, transparent);
-}
-
-.search-mode-chip-label {
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.search-mode-chip-close {
-  font-size: 0.65rem;
-  opacity: 0.8;
 }
 
 .palette-input {

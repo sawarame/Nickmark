@@ -765,9 +765,6 @@
   "popupHistoryModePlaceholder": {
     "message": "브라우저 방문 기록 검색..."
   },
-  "popupExitSearchModeTooltip": {
-    "message": "일반 검색으로 돌아가기 (Esc / Backspace)"
-  },
   "popupTipSearchMode": {
     "message": "검색창이 비어 있을 때 Tab 키를 누르면 열려 있는 탭 검색 및 브라우저 방문 기록 검색 모드로 전환할 수 있습니다(Shift+Tab 역순, Esc / Backspace 해제)."
   }
