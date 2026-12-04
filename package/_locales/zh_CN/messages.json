@@ -775,7 +775,7 @@
     "message": "未匹配到书签时使用默认搜索引擎搜索"
   },
   "defaultSearchFallbackDescription": {
-    "message": "开启后，在常规搜索模式下未匹配到任何书签时，会在候选列表末尾显示使用浏览器默认搜索引擎搜索当前关键词的选项。"
+    "message": "开启后，在常规搜索模式下未匹配到任何书签时，会在书签候选项下方显示使用浏览器默认搜索引擎搜索当前关键词的选项。"
   },
   "popupDefaultSearchSectionTitle": {
     "message": "网页搜索"
@@ -796,5 +796,14 @@
   },
   "errorDefaultSearchFailed": {
     "message": "使用默认搜索引擎搜索失败。"
+  },
+  "popupDirectUrlSectionTitle": {
+    "message": "打开 URL"
+  },
+  "popupDirectUrlItemSubtitle": {
+    "message": "直接打开 URL"
+  },
+  "popupDirectUrlTag": {
+    "message": "URL"
   }
 }
