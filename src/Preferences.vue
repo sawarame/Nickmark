@@ -276,7 +276,7 @@
               <div class="sync-desc">
                 {{
                   t('defaultSearchFallbackDescription') ||
-                  'When enabled, if no bookmarks match your query in regular search mode, a fallback option appears at the bottom to search with your browser default search engine.'
+                  'When enabled, if no bookmarks match your query in regular search mode, a fallback option appears below bookmarks to search with your browser default search engine.'
                 }}
               </div>
             </div>

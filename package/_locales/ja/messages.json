@@ -775,7 +775,7 @@
     "message": "一致するブックマークがないときはデフォルトの検索エンジンで検索する"
   },
   "defaultSearchFallbackDescription": {
-    "message": "有効にすると、通常検索でブックマーク候補が 0 件のときに、入力したワードをブラウザのデフォルト検索エンジンで検索する候補を一覧の末尾に表示します。"
+    "message": "有効にすると、通常検索でブックマーク候補が 0 件のときに、入力したワードをブラウザのデフォルト検索エンジンで検索する候補をブックマーク候補の下に表示します。"
   },
   "popupDefaultSearchSectionTitle": {
     "message": "Web 検索"
@@ -796,5 +796,14 @@
   },
   "errorDefaultSearchFailed": {
     "message": "デフォルトの検索エンジンでの検索に失敗しました。"
+  },
+  "popupDirectUrlSectionTitle": {
+    "message": "URL を開く"
+  },
+  "popupDirectUrlItemSubtitle": {
+    "message": "URL を直接開く"
+  },
+  "popupDirectUrlTag": {
+    "message": "URL"
   }
 }

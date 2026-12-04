@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { resolveDirectNavigationUrl } from './directUrl';
 import { MAX_OPEN_TAB_SUGGESTIONS, PaletteItem } from './types';
 import {
   formatUrlForDisplay,
@@ -27,8 +28,9 @@ export interface OpenTabSearchOptions {
 }
 
 /**
- * 検索入力文字列が通常検索（開いているタブ検索・ブラウザ履歴検索）の対象クエリかどうかを判定します。
- * 空文字、空白のみ、スラッシュのみ、`:` / `;` コマンド入力、および末尾 `/` のフォルダ一括指定時は `false` を返します。
+ * 検索入力文字列が通常検索（開いているタブ検索・ブラウザ履歴検索・デフォルト検索フォールバック）の対象クエリかどうかを判定します。
+ * 空文字、空白のみ、スラッシュのみ、`:` / `;` コマンド入力、および URL / ドメインではない末尾 `/` のフォルダ一括指定時は `false` を返します。
+ * `https://example.com/` や `example.com/docs/` のように URL / ドメインと判定される末尾 `/` 入力は対象として許可します。
  * @param rawQuery - 検索欄の入力文字列
  * @returns 通常検索の対象クエリである場合は true、除外すべき場合は false
  */
@@ -36,7 +38,9 @@ export function isRegularSearchQuery(rawQuery: string): boolean {
   const trimmed = stripZeroWidthChars(rawQuery).trim();
   if (!trimmed) return false;
   if (isCommandPrefixQuery(trimmed)) return false;
-  if (trimmed.endsWith('/')) return false;
+  if (trimmed.endsWith('/')) {
+    return resolveDirectNavigationUrl(trimmed) !== null;
+  }
   if (trimmed.includes('/') && !normalizeNicknamePath(trimmed)) return false;
   return true;
 }

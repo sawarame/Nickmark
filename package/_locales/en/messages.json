@@ -775,7 +775,7 @@
     "message": "Search with default search engine when no bookmarks match"
   },
   "defaultSearchFallbackDescription": {
-    "message": "When enabled, if no bookmarks match your query in regular search mode, a fallback option appears at the bottom to search with your browser's default search engine."
+    "message": "When enabled, if no bookmarks match your query in regular search mode, a fallback option appears below bookmarks to search with your browser's default search engine."
   },
   "popupDefaultSearchSectionTitle": {
     "message": "Web Search"
@@ -796,5 +796,14 @@
   },
   "errorDefaultSearchFailed": {
     "message": "Failed to search with the default search engine."
+  },
+  "popupDirectUrlSectionTitle": {
+    "message": "Open URL"
+  },
+  "popupDirectUrlItemSubtitle": {
+    "message": "Open URL directly"
+  },
+  "popupDirectUrlTag": {
+    "message": "URL"
   }
 }
