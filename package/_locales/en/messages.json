@@ -767,5 +767,34 @@
   },
   "popupTipSearchMode": {
     "message": "Press Tab on an empty search box to switch between Open Tabs and Browser History search modes (Shift+Tab reverses, Esc / Backspace exits)."
+  },
+  "defaultSearchFallbackTitle": {
+    "message": "Default Search Engine"
+  },
+  "defaultSearchFallbackLabel": {
+    "message": "Search with default search engine when no bookmarks match"
+  },
+  "defaultSearchFallbackDescription": {
+    "message": "When enabled, if no bookmarks match your query in regular search mode, a fallback option appears at the bottom to search with your browser's default search engine."
+  },
+  "popupDefaultSearchSectionTitle": {
+    "message": "Web Search"
+  },
+  "popupDefaultSearchItemTitle": {
+    "message": "Search for \"$1\"",
+    "placeholders": {
+      "1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupDefaultSearchItemSubtitle": {
+    "message": "Search with browser's default search engine"
+  },
+  "popupDefaultSearchTag": {
+    "message": "Search"
+  },
+  "errorDefaultSearchFailed": {
+    "message": "Failed to search with the default search engine."
   }
 }

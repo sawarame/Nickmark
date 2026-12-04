@@ -178,6 +178,20 @@
           <span>{{ tr('popupHistorySectionTitle') || 'ブラウザ履歴' }}</span>
         </div>
 
+        <!-- デフォルト検索エンジンフォールバック候補セクション見出し（通常検索時のみ表示） -->
+        <div
+          v-if="
+            searchMode === 'all' &&
+            index === bookmarkItems.length + openTabItems.length + historyItems.length &&
+            defaultSearchItems.length > 0
+          "
+          class="palette-section-header"
+          role="presentation"
+        >
+          <i class="pi pi-search section-header-icon" aria-hidden="true" />
+          <span>{{ tr('popupDefaultSearchSectionTitle') || 'Web 検索' }}</span>
+        </div>
+
         <div
           :id="`palette-option-${index}`"
           :ref="el => setOptionRef(index, el)"
@@ -216,6 +230,11 @@
             <i
               v-else-if="item.kind === 'history'"
               class="pi pi-history item-icon item-icon-history"
+              aria-hidden="true"
+            />
+            <i
+              v-else-if="item.kind === 'web_search'"
+              class="pi pi-search item-icon item-icon-search"
               aria-hidden="true"
             />
             <i v-else class="pi pi-globe item-icon" aria-hidden="true" />
@@ -276,6 +295,8 @@ import {
   BookmarkEntry,
   BookmarkletExecutionResult,
   DEFAULT_OPEN_TAB_SEARCH_ENABLED,
+  DEFAULT_SEARCH_FALLBACK_ENABLED,
+  DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY,
   DEFAULT_SWITCH_TO_EXISTING_TAB,
   ENABLED_PRESETS_STORAGE_KEY,
   MAX_DEDICATED_HISTORY_SUGGESTIONS,
@@ -308,6 +329,12 @@ import {
 } from './shared/history';
 import { activateTabById, buildOpenTabPaletteItems } from './shared/openTabs';
 import {
+  buildDefaultSearchPaletteItem,
+  DEFAULT_WEB_SEARCH_ITEM_ID,
+  executeDefaultSearch,
+  shouldShowDefaultSearchFallback
+} from './shared/defaultSearch';
+import {
   createPointerSelectionState,
   PointerSelectionState,
   recordPointerMove,
@@ -329,6 +356,7 @@ import {
   SearchModeAvailability
 } from './shared/searchMode';
 import {
+  getDefaultSearchFallbackEnabled,
   getEnabledPresetIds,
   getMaxBatchOpenTabs,
   getOpenInCurrentIfNewTab,
@@ -400,6 +428,7 @@ const enabledPresetIds = ref<PresetId[]>([]);
 const currentTab = ref<chrome.tabs.Tab | undefined>(undefined);
 const openTabsSnapshot = ref<chrome.tabs.Tab[]>([]);
 const openTabSearchEnabled = ref(DEFAULT_OPEN_TAB_SEARCH_ENABLED);
+const defaultSearchFallbackEnabled = ref(DEFAULT_SEARCH_FALLBACK_ENABLED);
 const isHistorySearchActive = ref(false);
 const openInNewTabByDefault = ref(false);
 const openInCurrentIfNewTab = ref(false);
@@ -460,6 +489,7 @@ const handleItemPointerHover = (index: number): void => {
   );
   if (nextIndex !== selectedIndex.value) {
     selectedIndex.value = nextIndex;
+    hasUserMovedSelectionForQuery = true;
   }
 };
 
@@ -483,6 +513,7 @@ let historyDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let historyRequestSeq = 0;
 let lastSyncQuery = '';
 let lastSyncMode: PopupSearchMode = 'all';
+let hasUserMovedSelectionForQuery = false;
 
 /**
  * 各専用検索モードの現在の利用可否（設定および権限状態）を算出します。
@@ -575,6 +606,24 @@ const openTabItems = computed((): PaletteItem[] => {
 });
 
 /**
+ * ブックマーク候補が 0 件の通常検索時に末尾へ表示するデフォルト検索エンジン用フォールバック候補リストを算出します。
+ * @returns デフォルト検索エンジン候補アイテム配列（条件未達時は空配列）
+ */
+const defaultSearchItems = computed((): PaletteItem[] => {
+  void i18nVersion.value;
+  const shouldShow = shouldShowDefaultSearchFallback({
+    enabled: defaultSearchFallbackEnabled.value,
+    searchMode: searchMode.value,
+    hasPendingBatchConfirm: !!pendingBatchConfirm.value,
+    rawQuery: query.value,
+    bookmarkItemsCount: bookmarkItems.value.length
+  });
+  if (!shouldShow) return [];
+  const fallbackItem = buildDefaultSearchPaletteItem(query.value);
+  return fallbackItem ? [fallbackItem] : [];
+});
+
+/**
  * 同期的に算出される候補（ブックマーク・コマンド候補＋開いているタブ候補）を結合した配列を算出します。
  * @returns 同期候補アイテム配列
  */
@@ -584,12 +633,15 @@ const syncItems = computed((): PaletteItem[] => {
 });
 
 /**
- * 上部のブックマーク・コマンド候補、中央の開いているタブ候補、下部のブラウザ履歴候補を結合した全候補リストを算出します。
+ * 上部のブックマーク・コマンド候補、中央の開いているタブ候補、下部のブラウザ履歴候補、
+ * 末尾のデフォルト検索エンジンフォールバック候補を結合した全候補リストを算出します。
  * @returns パレット表示用の結合候補アイテム配列
  */
 const items = computed((): PaletteItem[] => {
-  if (historyItems.value.length === 0) return syncItems.value;
-  return [...syncItems.value, ...historyItems.value];
+  if (historyItems.value.length === 0 && defaultSearchItems.value.length === 0) {
+    return syncItems.value;
+  }
+  return [...syncItems.value, ...historyItems.value, ...defaultSearchItems.value];
 });
 
 /**
@@ -693,30 +745,44 @@ watch(searchModeAvailability, availability => {
   }
 });
 
-// 同期候補（ブックマーク・コマンド・開いているタブ）の変化時はポインターホバーを抑止し、
+// 同期候補（ブックマーク・コマンド・開いているタブ）およびデフォルト検索フォールバック候補の変化時はポインターホバーを抑止し、
 // クエリまたはモード変更時は先頭へリセット、同一条件内での非同期初期到着や設定同期時は既存選択位置を可能な限り維持する
-watch(syncItems, (newSyncItems, oldSyncItems) => {
+watch([syncItems, defaultSearchItems], ([newSyncItems, newDefaultSearchItems], [oldSyncItems, oldDefaultSearchItems]) => {
   const queryOrModeChanged =
     query.value !== lastSyncQuery || searchMode.value !== lastSyncMode;
   lastSyncQuery = query.value;
   lastSyncMode = searchMode.value;
+  if (queryOrModeChanged) {
+    hasUserMovedSelectionForQuery = false;
+  }
 
+  const prevList = [
+    ...(oldSyncItems ?? []),
+    ...historyItems.value,
+    ...(oldDefaultSearchItems ?? [])
+  ];
   const prevSelectedId =
     !queryOrModeChanged && selectedIndex.value >= 0
-      ? (oldSyncItems?.[selectedIndex.value]?.id ?? items.value[selectedIndex.value]?.id)
+      ? (prevList[selectedIndex.value]?.id ?? items.value[selectedIndex.value]?.id)
       : undefined;
 
   suppressPointerHover();
   optionRefs.value.clear();
 
-  if (prevSelectedId) {
-    const nextIdx = newSyncItems.findIndex(item => item.id === prevSelectedId);
+  const nextList = [...newSyncItems, ...historyItems.value, ...newDefaultSearchItems];
+  const shouldMoveToLeadingCandidate =
+    prevSelectedId === DEFAULT_WEB_SEARCH_ITEM_ID &&
+    !hasUserMovedSelectionForQuery &&
+    nextList.length > newDefaultSearchItems.length;
+
+  if (prevSelectedId && !shouldMoveToLeadingCandidate) {
+    const nextIdx = nextList.findIndex(item => item.id === prevSelectedId);
     if (nextIdx !== -1) {
       selectedIndex.value = nextIdx;
       return;
     }
   }
-  selectedIndex.value = newSyncItems.length > 0 ? 0 : -1;
+  selectedIndex.value = nextList.length > 0 ? 0 : -1;
 });
 
 // 検索入力および検索モードに応じて非同期でブラウザ履歴を検索し、レースコンディションを防ぎつつ候補へ反映する
@@ -786,6 +852,7 @@ watch(
       }
 
       // 履歴到着前にユーザーが移動したハイライト位置を可能な限り維持する
+      // ただし未操作でフォールバック候補のみが自動選択されていた状態で履歴が到着した場合は先頭（履歴候補）へ移す
       const prevSelectedId =
         selectedIndex.value >= 0 ? items.value[selectedIndex.value]?.id : undefined;
 
@@ -794,7 +861,12 @@ watch(
       isHistorySearchPending.value = false;
       historyItems.value = fetched;
 
-      if (prevSelectedId) {
+      const shouldPromoteArrivedHistory =
+        prevSelectedId === DEFAULT_WEB_SEARCH_ITEM_ID &&
+        !hasUserMovedSelectionForQuery &&
+        fetched.length > 0;
+
+      if (prevSelectedId && !shouldPromoteArrivedHistory) {
         const nextIdx = items.value.findIndex(item => item.id === prevSelectedId);
         selectedIndex.value = nextIdx !== -1 ? nextIdx : items.value.length > 0 ? 0 : -1;
       } else {
@@ -987,6 +1059,7 @@ const moveSelection = (delta: number): void => {
   suppressPointerHover();
   const current = selectedIndex.value < 0 ? 0 : selectedIndex.value;
   selectedIndex.value = (current + delta + len) % len;
+  hasUserMovedSelectionForQuery = true;
 
   nextTick(() => {
     const el = optionRefs.value.get(selectedIndex.value);
@@ -1438,6 +1511,31 @@ const executeItem = async (
       return;
     }
 
+    if (item.kind === 'web_search') {
+      try {
+        await executeDefaultSearch(item.executeValue, disposition, currentTab.value?.id);
+        if (isNewTabMode.value) {
+          if (disposition === 'newBackgroundTab') {
+            await focusSearchInput();
+          }
+        } else if (disposition === 'newBackgroundTab') {
+          await focusSearchInput();
+        } else {
+          closePopup();
+        }
+      } catch (err: unknown) {
+        console.warn('デフォルト検索エンジンでの検索に失敗しました:', err);
+        feedback.value = {
+          severity: 'error',
+          message:
+            tr('errorDefaultSearchFailed') ||
+            'デフォルトの検索エンジンでの検索に失敗しました。'
+        };
+        await focusSearchInput();
+      }
+      return;
+    }
+
     if (item.kind === 'bookmarklet') {
       if (isNewTabMode.value) {
         feedback.value = {
@@ -1724,6 +1822,9 @@ const handlePopupStorageChanged = async (
   if (changes[OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY] || changes.isSyncEnabled) {
     openTabSearchEnabled.value = await getOpenTabSearchEnabled(true);
   }
+  if (changes[DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY] || changes.isSyncEnabled) {
+    defaultSearchFallbackEnabled.value = await getDefaultSearchFallbackEnabled(true);
+  }
   if (area === 'local' && changes.historySearchEnabled) {
     const enabled = !!changes.historySearchEnabled.newValue;
     isHistorySearchActive.value = enabled ? await hasHistoryPermission() : false;
@@ -1801,6 +1902,7 @@ onMounted(async (): Promise<void> => {
       openInCurrentIfNewTab.value = initial.openInCurrentIfNewTab;
       switchToExistingTab.value = initial.switchToExistingTab;
       openTabSearchEnabled.value = initial.openTabSearchEnabled;
+      defaultSearchFallbackEnabled.value = initial.defaultSearchFallbackEnabled;
       applyThemeColor(initial.themeColor);
 
       // 取得済みの言語設定と同期キャッシュを突き合わせ、必要な場合のみ辞書読込と再描画を行う
@@ -2126,6 +2228,10 @@ onUnmounted(() => {
 .item-icon-tab,
 .item-icon-history {
   color: var(--p-text-muted-color);
+}
+
+.item-icon-search {
+  color: var(--p-primary-color, #10b981);
 }
 
 .item-body {
