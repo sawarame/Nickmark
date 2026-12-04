@@ -90,7 +90,8 @@ export type PaletteItemKind =
   | 'completion'
   | 'tab'
   | 'history'
-  | 'web_search';
+  | 'web_search'
+  | 'direct_url';
 
 /**
  * `:add` コマンド入力時に表示する登録対象プレビュー情報
