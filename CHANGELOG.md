@@ -10,6 +10,13 @@
 
 現在、未リリースの変更はありません。
 
+## [v2.2.6] - 2026-12-04
+> **Status**: Released ([GitHub Release](https://github.com/sawarame/Nickmark/releases/tag/v2.2.6) | Tag: `v2.2.6`)
+
+### Added
+- **URL・ドメイン直接オープンと Web 検索表示順整理**: 入力された URL・ドメイン（`http(s)://`、一般ドメイン、`localhost`、IPv4 / IPv6）を直接開く機能を追加し、Web 検索候補の表示位置をブックマーク直下（開いているタブ・ブラウザ履歴の上）へ変更 ([PR #84](https://github.com/sawarame/Nickmark/pull/84), [Issue #83](https://github.com/sawarame/Nickmark/issues/83))
+- **デフォルト検索エンジンフォールバック検索**: 通常検索でブックマーク候補が 0 件のときに、`chrome.search` API を用いてブラウザのデフォルト検索エンジンで検索できる機能および設定トグルを追加 ([PR #82](https://github.com/sawarame/Nickmark/pull/82), [Issue #81](https://github.com/sawarame/Nickmark/issues/81))
+
 ## [v2.2.5] - 2026-12-03
 > **Status**: Released ([GitHub Release](https://github.com/sawarame/Nickmark/releases/tag/v2.2.5) | Tag: `v2.2.5`)
 
@@ -313,7 +320,8 @@
 ### Added
 - **初期リリース**: Nickmark Chrome 拡張機能の基本実装（オムニボックス検索・コマンドモード、ブックマーク管理・JSON インポート／エクスポート、トースト通知、リリースタグ自動作成ワークフロー）
 
-[Unreleased]: https://github.com/sawarame/Nickmark/compare/v2.2.5...HEAD
+[Unreleased]: https://github.com/sawarame/Nickmark/compare/v2.2.6...HEAD
+[v2.2.6]: https://github.com/sawarame/Nickmark/compare/v2.2.5...v2.2.6
 [v2.2.5]: https://github.com/sawarame/Nickmark/compare/v2.2.4...v2.2.5
 [v2.2.4]: https://github.com/sawarame/Nickmark/compare/v2.2.3...v2.2.4
 [v2.2.3]: https://github.com/sawarame/Nickmark/compare/v2.2.2...v2.2.3
