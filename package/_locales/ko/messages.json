@@ -767,5 +767,34 @@
   },
   "popupTipSearchMode": {
     "message": "검색창이 비어 있을 때 Tab 키를 누르면 열려 있는 탭 검색 및 브라우저 방문 기록 검색 모드로 전환할 수 있습니다(Shift+Tab 역순, Esc / Backspace 해제)."
+  },
+  "defaultSearchFallbackTitle": {
+    "message": "기본 검색 엔진"
+  },
+  "defaultSearchFallbackLabel": {
+    "message": "일치하는 북마크가 없을 때 기본 검색 엔진으로 검색"
+  },
+  "defaultSearchFallbackDescription": {
+    "message": "활성화하면 일반 검색 모드에서 일치하는 북마크가 없을 때, 입력한 검색어를 브라우저의 기본 검색 엔진으로 검색하는 후보를 목록 맨 아래에 표시합니다."
+  },
+  "popupDefaultSearchSectionTitle": {
+    "message": "웹 검색"
+  },
+  "popupDefaultSearchItemTitle": {
+    "message": "\"$1\" 검색",
+    "placeholders": {
+      "1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupDefaultSearchItemSubtitle": {
+    "message": "브라우저의 기본 검색 엔진으로 검색"
+  },
+  "popupDefaultSearchTag": {
+    "message": "검색"
+  },
+  "errorDefaultSearchFailed": {
+    "message": "기본 검색 엔진으로 검색하는 데 실패했습니다."
   }
 }

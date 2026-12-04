@@ -89,7 +89,8 @@ export type PaletteItemKind =
   | 'command'
   | 'completion'
   | 'tab'
-  | 'history';
+  | 'history'
+  | 'web_search';
 
 /**
  * `:add` コマンド入力時に表示する登録対象プレビュー情報
@@ -281,6 +282,16 @@ export const OPEN_NICKMARK_ON_NEW_TAB_STORAGE_KEY = 'openNickmarkOnNewTab';
 export const DEFAULT_OPEN_NICKMARK_ON_NEW_TAB = false;
 
 /**
+ * ブックマーク候補が 0 件のときにデフォルト検索エンジンで検索する設定を保存するストレージキー
+ */
+export const DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY = 'defaultSearchFallbackEnabled';
+
+/**
+ * 「デフォルトの検索エンジンで検索」設定のデフォルト値
+ */
+export const DEFAULT_SEARCH_FALLBACK_ENABLED = true;
+
+/**
  * 選択可能なテーマカラー識別子のリテラル型
  */
 export type ThemeColor = 'emerald' | 'blue' | 'slate' | 'indigo' | 'orange' | 'rose';
@@ -470,6 +481,8 @@ export interface PopupInitialStorageData {
   switchToExistingTab: boolean;
   /** ポップアップ検索に開いているタブを含める設定の有効／無効フラグ */
   openTabSearchEnabled: boolean;
+  /** ブックマーク候補 0 件時にデフォルト検索エンジンで検索する設定の有効／無効フラグ */
+  defaultSearchFallbackEnabled: boolean;
   /** 適用するテーマカラー識別子 */
   themeColor: ThemeColor;
 }

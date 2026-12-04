@@ -767,5 +767,34 @@
   },
   "popupTipSearchMode": {
     "message": "何も入力せずに Tab キーを押すと、開いているタブ検索・ブラウザ履歴検索モードへ切り替えられます（Shift+Tab で逆順、Esc / Backspace で解除）。"
+  },
+  "defaultSearchFallbackTitle": {
+    "message": "デフォルトの検索エンジン"
+  },
+  "defaultSearchFallbackLabel": {
+    "message": "一致するブックマークがないときはデフォルトの検索エンジンで検索する"
+  },
+  "defaultSearchFallbackDescription": {
+    "message": "有効にすると、通常検索でブックマーク候補が 0 件のときに、入力したワードをブラウザのデフォルト検索エンジンで検索する候補を一覧の末尾に表示します。"
+  },
+  "popupDefaultSearchSectionTitle": {
+    "message": "Web 検索"
+  },
+  "popupDefaultSearchItemTitle": {
+    "message": "「$1」を検索",
+    "placeholders": {
+      "1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupDefaultSearchItemSubtitle": {
+    "message": "ブラウザのデフォルト検索エンジンで検索"
+  },
+  "popupDefaultSearchTag": {
+    "message": "検索"
+  },
+  "errorDefaultSearchFailed": {
+    "message": "デフォルトの検索エンジンでの検索に失敗しました。"
   }
 }

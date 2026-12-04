@@ -1,5 +1,6 @@
 import { getCurrentLocale, initI18n, t } from './i18n';
 import {
+  DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY,
   ENABLED_PRESETS_STORAGE_KEY,
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
@@ -13,6 +14,7 @@ import {
 import { getHelpUrl } from './shared/url';
 import {
   clearBookmarksCache,
+  clearDefaultSearchFallbackEnabledCache,
   clearEnabledPresetsCache,
   clearOpenInCurrentIfNewTabCache,
   clearOpenInNewTabCache,
@@ -22,6 +24,7 @@ import {
   clearThemeColorCache,
   getSyncEnabled,
   loadBookmarksData,
+  updateDefaultSearchFallbackEnabledCache,
   updateEnabledPresetsCache,
   updateHistorySearchEnabledCache,
   updateListSortOrderCache,
@@ -52,6 +55,7 @@ export * from './shared/theme';
 export * from './shared/storage';
 export * from './shared/search';
 export * from './shared/openTabs';
+export * from './shared/defaultSearch';
 export * from './shared/newTab';
 export * from './shared/commands';
 
@@ -85,6 +89,7 @@ if (typeof window === 'undefined') {
         clearSwitchToExistingTabCache();
         clearOpenTabSearchEnabledCache();
         clearOpenNickmarkOnNewTabCache();
+        clearDefaultSearchFallbackEnabledCache();
         clearThemeColorCache();
       }
       if (changes.maxBatchOpenTabs) {
@@ -120,6 +125,11 @@ if (typeof window === 'undefined') {
       }
       if (changes[OPEN_NICKMARK_ON_NEW_TAB_STORAGE_KEY]) {
         updateOpenNickmarkOnNewTabCache(changes[OPEN_NICKMARK_ON_NEW_TAB_STORAGE_KEY].newValue);
+      }
+      if (changes[DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY]) {
+        updateDefaultSearchFallbackEnabledCache(
+          changes[DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY].newValue
+        );
       }
       if (changes[THEME_COLOR_STORAGE_KEY]) {
         updateThemeColorCache(changes[THEME_COLOR_STORAGE_KEY].newValue);
