@@ -24,6 +24,10 @@
 - **EN**: Displays site favicons next to bookmark and history suggestions in the popup launcher and management dashboard via Chrome's internal `_favicon` endpoint.
 - **JP**: コマンドパレットおよび管理画面の一覧において、各ブックマークや履歴候補のサイトアイコン（favicon）を表示するために使用します。
 
+### **search**
+- **EN**: Executes web searches using the user's browser default search engine via the `chrome.search` API when no bookmarks match the user's query in the command palette and the user explicitly triggers the fallback search item.
+- **JP**: コマンドパレットで一致するブックマークがないときに、ユーザーがフォールバック検索候補を実行した場合に限り、`chrome.search` API を通じてブラウザのデフォルト検索エンジンで検索を実行するために使用します。
+
 ### **optional_permissions: history**
 - **EN**: Requested only when the user explicitly opts in to "Browser History Search" in Preferences, allowing matching browsing history items to be displayed beneath bookmark suggestions in the popup.
 - **JP**: 設定画面でユーザーが「ブラウザ履歴検索」を明示的に有効化した際にのみ許可を要求し、ポップアップ検索時のブックマーク候補の下へ一致する閲覧履歴を表示するために使用します。

@@ -263,6 +263,39 @@
       </Card>
 
       <Card class="mb-4">
+        <template #title>{{ t('defaultSearchFallbackTitle') || 'Default Search Engine' }}</template>
+        <template #content>
+          <div class="sync-row">
+            <div class="sync-info">
+              <div class="sync-label">
+                {{
+                  t('defaultSearchFallbackLabel') ||
+                  'Search with default search engine when no bookmarks match'
+                }}
+              </div>
+              <div class="sync-desc">
+                {{
+                  t('defaultSearchFallbackDescription') ||
+                  'When enabled, if no bookmarks match your query in regular search mode, a fallback option appears at the bottom to search with your browser default search engine.'
+                }}
+              </div>
+            </div>
+            <div class="toggle-container">
+              <ToggleSwitch
+                :modelValue="defaultSearchFallbackEnabled"
+                :disabled="isSavingDefaultSearchFallbackEnabled"
+                :aria-label="
+                  t('defaultSearchFallbackLabel') ||
+                  'Search with default search engine when no bookmarks match'
+                "
+                @update:modelValue="handleDefaultSearchFallbackEnabledChange"
+              />
+            </div>
+          </div>
+        </template>
+      </Card>
+
+      <Card class="mb-4">
         <template #title>
           <div class="presets-header-row">
             <span>{{ t('presetsTitle') || 'Presets' }}</span>
@@ -427,6 +460,8 @@ import {
   DEFAULT_MAX_BATCH_OPEN_TABS,
   DEFAULT_OPEN_NICKMARK_ON_NEW_TAB,
   DEFAULT_OPEN_TAB_SEARCH_ENABLED,
+  DEFAULT_SEARCH_FALLBACK_ENABLED,
+  DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY,
   DEFAULT_SWITCH_TO_EXISTING_TAB,
   DEFAULT_THEME_COLOR,
   ENABLED_PRESETS_STORAGE_KEY,
@@ -452,6 +487,7 @@ import {
   parseValidThemeColor
 } from './shared/theme';
 import {
+  getDefaultSearchFallbackEnabled,
   getEnabledPresetIds,
   getMaxBatchOpenTabs,
   getOpenInCurrentIfNewTab,
@@ -464,6 +500,7 @@ import {
   getSyncEnabled,
   getThemeColor,
   isOverQuota,
+  loadDefaultSearchFallbackEnabledFromStorage,
   loadEnabledPresetsFromStorage,
   loadOpenInCurrentIfNewTabFromStorage,
   loadOpenInNewTabFromStorage,
@@ -473,6 +510,7 @@ import {
   loadThemeColorFromStorage,
   resolveBooleanSettingValue,
   saveBookmarksData,
+  saveDefaultSearchFallbackEnabledToStorage,
   saveEnabledPresetsToStorage,
   saveOpenInCurrentIfNewTabToStorage,
   saveOpenInNewTabToStorage,
@@ -480,6 +518,7 @@ import {
   saveOpenTabSearchEnabledToStorage,
   saveSwitchToExistingTabToStorage,
   saveThemeColorToStorage,
+  setDefaultSearchFallbackEnabled,
   setEnabledPresetIds,
   setHistorySearchEnabled,
   setMaxBatchOpenTabs,
@@ -511,6 +550,8 @@ const openTabSearchEnabled = ref(DEFAULT_OPEN_TAB_SEARCH_ENABLED);
 const isSavingOpenTabSearchEnabled = ref(false);
 const openNickmarkOnNewTab = ref(DEFAULT_OPEN_NICKMARK_ON_NEW_TAB);
 const isSavingOpenNickmarkOnNewTab = ref(false);
+const defaultSearchFallbackEnabled = ref(DEFAULT_SEARCH_FALLBACK_ENABLED);
+const isSavingDefaultSearchFallbackEnabled = ref(false);
 const historySearchEnabled = ref(false);
 const isRequestingHistoryPermission = ref(false);
 const enabledPresetIds = ref<PresetId[]>([]);
@@ -576,8 +617,8 @@ let pendingSaveMaxBatchPromise: Promise<void> | null = null;
 const showMigrationDialog = ref(false);
 const migrationType = ref<'enable' | 'disable'>('enable');
 const migrationMessage = ref('');
-const localInfo = ref<{ bookmarks: Record<string, BookmarkEntry[]>; lastUpdated: number; presets: PresetId[]; openInNewTab: boolean; openInCurrentIfNewTab: boolean; switchToExistingTab: boolean; openTabSearchEnabled: boolean; openNickmarkOnNewTab: boolean; themeColor: ThemeColor } | null>(null);
-const syncInfo = ref<{ bookmarks: Record<string, BookmarkEntry[]>; lastUpdated: number; presets: PresetId[]; openInNewTab: boolean; openInCurrentIfNewTab: boolean; switchToExistingTab: boolean; openTabSearchEnabled: boolean; openNickmarkOnNewTab: boolean; themeColor: ThemeColor } | null>(null);
+const localInfo = ref<{ bookmarks: Record<string, BookmarkEntry[]>; lastUpdated: number; presets: PresetId[]; openInNewTab: boolean; openInCurrentIfNewTab: boolean; switchToExistingTab: boolean; openTabSearchEnabled: boolean; openNickmarkOnNewTab: boolean; defaultSearchFallbackEnabled: boolean; themeColor: ThemeColor } | null>(null);
+const syncInfo = ref<{ bookmarks: Record<string, BookmarkEntry[]>; lastUpdated: number; presets: PresetId[]; openInNewTab: boolean; openInCurrentIfNewTab: boolean; switchToExistingTab: boolean; openTabSearchEnabled: boolean; openNickmarkOnNewTab: boolean; defaultSearchFallbackEnabled: boolean; themeColor: ThemeColor } | null>(null);
 
 /**
  * 言語選択ドロップダウンに表示する選択肢一覧を算出します。
@@ -616,6 +657,7 @@ const loadSettings = async (): Promise<void> => {
   switchToExistingTab.value = await getSwitchToExistingTab(true);
   openTabSearchEnabled.value = await getOpenTabSearchEnabled(true);
   openNickmarkOnNewTab.value = await getOpenNickmarkOnNewTab(true);
+  defaultSearchFallbackEnabled.value = await getDefaultSearchFallbackEnabled(true);
   historySearchEnabled.value = await getEffectiveHistorySearchEnabled();
   enabledPresetIds.value = await getEnabledPresetIds(true);
   isLoaded.value = true;
@@ -791,6 +833,12 @@ const handleStorageChanged = async (
       DEFAULT_OPEN_NICKMARK_ON_NEW_TAB
     );
   }
+  if (changes[DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY]) {
+    defaultSearchFallbackEnabled.value = resolveBooleanSettingValue(
+      changes[DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY].newValue,
+      DEFAULT_SEARCH_FALLBACK_ENABLED
+    );
+  }
   if (changes[THEME_COLOR_STORAGE_KEY]) {
     const nextColor = parseValidThemeColor(changes[THEME_COLOR_STORAGE_KEY].newValue);
     selectedThemeColor.value = nextColor;
@@ -901,6 +949,20 @@ const handleOpenNickmarkOnNewTabChange = async (nextValue: boolean): Promise<voi
     isSavingOpenNickmarkOnNewTab,
     nextValue,
     setOpenNickmarkOnNewTab
+  );
+};
+
+/**
+ * 「デフォルトの検索エンジンで検索」トグルの変更を捕捉し、ストレージへ保存します。
+ * @param nextValue - 切り替え後の設定値
+ * @returns 処理完了を示す Promise
+ */
+const handleDefaultSearchFallbackEnabledChange = async (nextValue: boolean): Promise<void> => {
+  await saveBooleanSettingToggle(
+    defaultSearchFallbackEnabled,
+    isSavingDefaultSearchFallbackEnabled,
+    nextValue,
+    setDefaultSearchFallbackEnabled
   );
 };
 
@@ -1137,7 +1199,7 @@ const saveLanguage = async (): Promise<void> => {
 };
 
 /**
- * 同期設定の更新および必要に応じてブックマーク・プリセット・タブ開き方・既存タブ移動・開いているタブ検索・新しいタブ検索・テーマカラー設定のデータ保存を行い、失敗時は元の設定へロールバックします。
+ * 同期設定の更新および必要に応じてブックマーク・プリセット・タブ開き方・既存タブ移動・開いているタブ検索・新しいタブ検索・デフォルト検索フォールバック・テーマカラー設定のデータ保存を行い、失敗時は元の設定へロールバックします。
  * @param targetEnabled - 切り替え後の同期設定（true: 有効、false: 無効）
  * @param bookmarksToSave - 切り替え先にコピー保存するブックマークデータ（省略時は設定変更のみ）
  * @param presetsToSave - 切り替え先にコピー保存するプリセット ID 配列（省略時は移行先既存値を維持）
@@ -1146,6 +1208,7 @@ const saveLanguage = async (): Promise<void> => {
  * @param switchToExistingTabToSave - 切り替え先にコピー保存する「すでに開いているタブへ移動する」設定（省略時は移行先既存値を維持）
  * @param openTabSearchEnabledToSave - 切り替え先にコピー保存する「開いているタブ検索」設定（省略時は移行先既存値を維持）
  * @param openNickmarkOnNewTabToSave - 切り替え先にコピー保存する「新しいタブで Nickmark を開く」設定（省略時は移行先既存値を維持）
+ * @param defaultSearchFallbackEnabledToSave - 切り替え先にコピー保存する「デフォルトの検索エンジンで検索」設定（省略時は移行先既存値を維持）
  * @param themeColorToSave - 切り替え先にコピー保存するテーマカラー設定（省略時は移行先既存値を維持）
  * @param successNotice - 成功時のトースト通知設定
  * @param errorSummary - 失敗時のトースト見出し
@@ -1161,6 +1224,7 @@ const applySyncTransition = async (
   switchToExistingTabToSave: boolean | null,
   openTabSearchEnabledToSave: boolean | null,
   openNickmarkOnNewTabToSave: boolean | null,
+  defaultSearchFallbackEnabledToSave: boolean | null,
   themeColorToSave: ThemeColor | null,
   successNotice: { severity: 'success' | 'info'; summary: string; detail: string },
   errorSummary: string,
@@ -1213,6 +1277,17 @@ const applySyncTransition = async (
       const cloudOpenNickmarkOnNewTab = await loadOpenNickmarkOnNewTabFromStorage('sync');
       await saveOpenNickmarkOnNewTabToStorage('local', cloudOpenNickmarkOnNewTab);
     }
+    if (defaultSearchFallbackEnabledToSave !== null) {
+      await setDefaultSearchFallbackEnabled(defaultSearchFallbackEnabledToSave);
+    } else if (targetEnabled) {
+      // クラウド側の既存データを採用して同期を有効化した場合は、デフォルト検索フォールバック設定もローカルへミラーする
+      const cloudDefaultSearchFallbackEnabled =
+        await loadDefaultSearchFallbackEnabledFromStorage('sync');
+      await saveDefaultSearchFallbackEnabledToStorage(
+        'local',
+        cloudDefaultSearchFallbackEnabled
+      );
+    }
     if (themeColorToSave !== null) {
       await setThemeColor(themeColorToSave);
     } else if (targetEnabled) {
@@ -1227,6 +1302,7 @@ const applySyncTransition = async (
     switchToExistingTab.value = await getSwitchToExistingTab(true);
     openTabSearchEnabled.value = await getOpenTabSearchEnabled(true);
     openNickmarkOnNewTab.value = await getOpenNickmarkOnNewTab(true);
+    defaultSearchFallbackEnabled.value = await getDefaultSearchFallbackEnabled(true);
     const syncedThemeColor = await getThemeColor(true);
     selectedThemeColor.value = syncedThemeColor;
     applyThemeColor(syncedThemeColor);
@@ -1240,6 +1316,7 @@ const applySyncTransition = async (
     switchToExistingTab.value = await getSwitchToExistingTab(true);
     openTabSearchEnabled.value = await getOpenTabSearchEnabled(true);
     openNickmarkOnNewTab.value = await getOpenNickmarkOnNewTab(true);
+    defaultSearchFallbackEnabled.value = await getDefaultSearchFallbackEnabled(true);
     const restoredThemeColor = await getThemeColor(true);
     selectedThemeColor.value = restoredThemeColor;
     applyThemeColor(restoredThemeColor);
@@ -1277,6 +1354,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
     localSwitchToExistingTab,
     localOpenTabSearchEnabled,
     localOpenNickmarkOnNewTab,
+    localDefaultSearchFallbackEnabled,
     localThemeColor
   ] = await Promise.all([
     getStorageDataWithTimestamp('local'),
@@ -1286,6 +1364,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
     loadSwitchToExistingTabFromStorage('local'),
     loadOpenTabSearchEnabledFromStorage('local'),
     loadOpenNickmarkOnNewTabFromStorage('local'),
+    loadDefaultSearchFallbackEnabledFromStorage('local'),
     loadThemeColorFromStorage('local')
   ]);
 
@@ -1310,6 +1389,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       syncSwitchToExistingTab,
       syncOpenTabSearchEnabled,
       syncOpenNickmarkOnNewTab,
+      syncDefaultSearchFallbackEnabled,
       syncThemeColor
     ] = await Promise.all([
       getStorageDataWithTimestamp('sync'),
@@ -1319,6 +1399,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       loadSwitchToExistingTabFromStorage('sync'),
       loadOpenTabSearchEnabledFromStorage('sync'),
       loadOpenNickmarkOnNewTabFromStorage('sync'),
+      loadDefaultSearchFallbackEnabledFromStorage('sync'),
       loadThemeColorFromStorage('sync')
     ]);
     if (
@@ -1329,6 +1410,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       syncSwitchToExistingTab !== DEFAULT_SWITCH_TO_EXISTING_TAB ||
       syncOpenTabSearchEnabled !== DEFAULT_OPEN_TAB_SEARCH_ENABLED ||
       syncOpenNickmarkOnNewTab !== DEFAULT_OPEN_NICKMARK_ON_NEW_TAB ||
+      syncDefaultSearchFallbackEnabled !== DEFAULT_SEARCH_FALLBACK_ENABLED ||
       syncThemeColor !== DEFAULT_THEME_COLOR
     ) {
       migrationType.value = 'enable';
@@ -1343,6 +1425,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
         switchToExistingTab: localSwitchToExistingTab,
         openTabSearchEnabled: localOpenTabSearchEnabled,
         openNickmarkOnNewTab: localOpenNickmarkOnNewTab,
+        defaultSearchFallbackEnabled: localDefaultSearchFallbackEnabled,
         themeColor: localThemeColor
       };
       syncInfo.value = {
@@ -1353,6 +1436,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
         switchToExistingTab: syncSwitchToExistingTab,
         openTabSearchEnabled: syncOpenTabSearchEnabled,
         openNickmarkOnNewTab: syncOpenNickmarkOnNewTab,
+        defaultSearchFallbackEnabled: syncDefaultSearchFallbackEnabled,
         themeColor: syncThemeColor
       };
       showMigrationDialog.value = true;
@@ -1368,6 +1452,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       localSwitchToExistingTab,
       localOpenTabSearchEnabled,
       localOpenNickmarkOnNewTab,
+      localDefaultSearchFallbackEnabled,
       localThemeColor,
       {
         severity: 'success',
@@ -1388,6 +1473,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
     syncSwitchToExistingTab,
     syncOpenTabSearchEnabled,
     syncOpenNickmarkOnNewTab,
+    syncDefaultSearchFallbackEnabled,
     syncThemeColor
   ] = await Promise.all([
     getStorageDataWithTimestamp('sync'),
@@ -1397,6 +1483,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
     loadSwitchToExistingTabFromStorage('sync'),
     loadOpenTabSearchEnabledFromStorage('sync'),
     loadOpenNickmarkOnNewTabFromStorage('sync'),
+    loadDefaultSearchFallbackEnabledFromStorage('sync'),
     loadThemeColorFromStorage('sync')
   ]);
   if (
@@ -1407,6 +1494,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
     localSwitchToExistingTab !== DEFAULT_SWITCH_TO_EXISTING_TAB ||
     localOpenTabSearchEnabled !== DEFAULT_OPEN_TAB_SEARCH_ENABLED ||
     localOpenNickmarkOnNewTab !== DEFAULT_OPEN_NICKMARK_ON_NEW_TAB ||
+    localDefaultSearchFallbackEnabled !== DEFAULT_SEARCH_FALLBACK_ENABLED ||
     localThemeColor !== DEFAULT_THEME_COLOR
   ) {
     migrationType.value = 'disable';
@@ -1421,6 +1509,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       switchToExistingTab: localSwitchToExistingTab,
       openTabSearchEnabled: localOpenTabSearchEnabled,
       openNickmarkOnNewTab: localOpenNickmarkOnNewTab,
+      defaultSearchFallbackEnabled: localDefaultSearchFallbackEnabled,
       themeColor: localThemeColor
     };
     syncInfo.value = {
@@ -1431,6 +1520,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
       switchToExistingTab: syncSwitchToExistingTab,
       openTabSearchEnabled: syncOpenTabSearchEnabled,
       openNickmarkOnNewTab: syncOpenNickmarkOnNewTab,
+      defaultSearchFallbackEnabled: syncDefaultSearchFallbackEnabled,
       themeColor: syncThemeColor
     };
     showMigrationDialog.value = true;
@@ -1446,6 +1536,7 @@ const handleSyncToggle = async (newValue: boolean): Promise<void> => {
     syncSwitchToExistingTab,
     syncOpenTabSearchEnabled,
     syncOpenNickmarkOnNewTab,
+    syncDefaultSearchFallbackEnabled,
     syncThemeColor,
     {
       severity: 'info',
@@ -1484,6 +1575,9 @@ const performMigration = async (): Promise<void> => {
   const sourceOpenNickmarkOnNewTab = isEnabling
     ? localInfo.value?.openNickmarkOnNewTab ?? null
     : syncInfo.value?.openNickmarkOnNewTab ?? null;
+  const sourceDefaultSearchFallbackEnabled = isEnabling
+    ? localInfo.value?.defaultSearchFallbackEnabled ?? null
+    : syncInfo.value?.defaultSearchFallbackEnabled ?? null;
   const sourceThemeColor = isEnabling
     ? localInfo.value?.themeColor ?? null
     : syncInfo.value?.themeColor ?? null;
@@ -1497,6 +1591,7 @@ const performMigration = async (): Promise<void> => {
     sourceSwitchToExistingTab,
     sourceOpenTabSearchEnabled,
     sourceOpenNickmarkOnNewTab,
+    sourceDefaultSearchFallbackEnabled,
     sourceThemeColor,
     {
       severity: 'success',
@@ -1527,6 +1622,7 @@ const useExistingSyncData = async (): Promise<void> => {
     null,
     null,
     null,
+    null,
     {
       severity: 'success',
       summary: 'Sync Enabled',
@@ -1545,6 +1641,7 @@ const useExistingSyncData = async (): Promise<void> => {
 const keepExistingLocalData = async (): Promise<void> => {
   await applySyncTransition(
     false,
+    null,
     null,
     null,
     null,

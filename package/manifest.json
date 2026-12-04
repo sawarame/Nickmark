@@ -13,7 +13,8 @@
     "scripting",
     "userScripts",
     "contextMenus",
-    "favicon"
+    "favicon",
+    "search"
   ],
   "optional_permissions": [
     "history"

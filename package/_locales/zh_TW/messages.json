@@ -767,5 +767,34 @@
   },
   "popupTipSearchMode": {
     "message": "在搜尋框為空時按 Tab 鍵，可切換至已開啟分頁搜尋或瀏覽紀錄搜尋模式（Shift+Tab 反向切換，Esc / Backspace 退出）。"
+  },
+  "defaultSearchFallbackTitle": {
+    "message": "預設搜尋引擎"
+  },
+  "defaultSearchFallbackLabel": {
+    "message": "未符合書籤時使用預設搜尋引擎搜尋"
+  },
+  "defaultSearchFallbackDescription": {
+    "message": "啟用後，在一般搜尋模式下未符合任何書籤時，會在候選清單末尾顯示使用瀏覽器預設搜尋引擎搜尋目前關鍵字的選項。"
+  },
+  "popupDefaultSearchSectionTitle": {
+    "message": "網頁搜尋"
+  },
+  "popupDefaultSearchItemTitle": {
+    "message": "搜尋「$1」",
+    "placeholders": {
+      "1": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupDefaultSearchItemSubtitle": {
+    "message": "使用瀏覽器預設搜尋引擎搜尋"
+  },
+  "popupDefaultSearchTag": {
+    "message": "搜尋"
+  },
+  "errorDefaultSearchFailed": {
+    "message": "使用預設搜尋引擎搜尋失敗。"
   }
 }

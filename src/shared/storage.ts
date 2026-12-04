@@ -4,6 +4,8 @@ import {
   DEFAULT_MAX_BATCH_OPEN_TABS,
   DEFAULT_OPEN_NICKMARK_ON_NEW_TAB,
   DEFAULT_OPEN_TAB_SEARCH_ENABLED,
+  DEFAULT_SEARCH_FALLBACK_ENABLED,
+  DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY,
   DEFAULT_SWITCH_TO_EXISTING_TAB,
   ENABLED_PRESETS_STORAGE_KEY,
   FolderInfo,
@@ -407,6 +409,10 @@ const openNickmarkOnNewTabSetting = createSyncedBooleanSetting(
   OPEN_NICKMARK_ON_NEW_TAB_STORAGE_KEY,
   DEFAULT_OPEN_NICKMARK_ON_NEW_TAB
 );
+const defaultSearchFallbackEnabledSetting = createSyncedBooleanSetting(
+  DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY,
+  DEFAULT_SEARCH_FALLBACK_ENABLED
+);
 
 /**
  * メモリ上に保持されている「デフォルトで別タブで開く」設定キャッシュおよび読み込みプロミスを破棄します。
@@ -721,6 +727,69 @@ export async function getOpenNickmarkOnNewTab(
  */
 export async function setOpenNickmarkOnNewTab(enabled: boolean): Promise<boolean> {
   return openNickmarkOnNewTabSetting.set(enabled);
+}
+
+/**
+ * メモリ上に保持されている「デフォルトの検索エンジンで検索」設定キャッシュおよび読み込みプロミスを破棄します。
+ * @returns なし
+ */
+export function clearDefaultSearchFallbackEnabledCache(): void {
+  defaultSearchFallbackEnabledSetting.clearCache();
+}
+
+/**
+ * 「デフォルトの検索エンジンで検索」設定のメモリキャッシュを外部（storage.onChanged リスナー等）から更新します。
+ * @param value - 更新後の設定値（未設定時はデフォルト値 true）
+ * @returns なし
+ */
+export function updateDefaultSearchFallbackEnabledCache(value: unknown): void {
+  defaultSearchFallbackEnabledSetting.updateCache(value);
+}
+
+/**
+ * 指定されたストレージ領域（local または sync）から「デフォルトの検索エンジンで検索」設定を読み込みます。
+ * @param area - 読み込み元のストレージ領域（'local' または 'sync'）
+ * @returns 有効または未設定の場合は true、明示的に無効な場合は false
+ */
+export async function loadDefaultSearchFallbackEnabledFromStorage(
+  area: 'local' | 'sync'
+): Promise<boolean> {
+  return defaultSearchFallbackEnabledSetting.loadFromStorage(area);
+}
+
+/**
+ * 指定されたストレージ領域（local または sync）に「デフォルトの検索エンジンで検索」設定を保存します。
+ * @param area - 保存先のストレージ領域（'local' または 'sync'）
+ * @param enabled - 有効にする場合は true、無効にする場合は false
+ * @returns 正規化されて保存された設定値
+ */
+export async function saveDefaultSearchFallbackEnabledToStorage(
+  area: 'local' | 'sync',
+  enabled: boolean
+): Promise<boolean> {
+  return defaultSearchFallbackEnabledSetting.saveToStorage(area, enabled);
+}
+
+/**
+ * 「デフォルトの検索エンジンで検索」設定を取得します。
+ * Google アカウント同期が ON の場合は sync ストレージ、OFF の場合は local ストレージから取得し、メモリにキャッシュします。
+ * @param forceRefresh - true の場合、キャッシュを破棄してストレージから再読み込みします
+ * @returns 有効または未設定の場合は true、明示的に無効な場合は false
+ */
+export async function getDefaultSearchFallbackEnabled(
+  forceRefresh: boolean = false
+): Promise<boolean> {
+  return defaultSearchFallbackEnabledSetting.get(forceRefresh);
+}
+
+/**
+ * 「デフォルトの検索エンジンで検索」設定を保存します。
+ * Google アカウント同期が ON の場合は sync と local の双方に保存し、OFF の場合は local に保存します。
+ * @param enabled - 有効にする場合は true、無効にする場合は false
+ * @returns 正規化されて保存された設定値
+ */
+export async function setDefaultSearchFallbackEnabled(enabled: boolean): Promise<boolean> {
+  return defaultSearchFallbackEnabledSetting.set(enabled);
 }
 
 let themeColorCache: ThemeColor | null = null;
@@ -1065,6 +1134,7 @@ export async function loadPopupInitialData(): Promise<PopupInitialStorageData> {
     OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
     SWITCH_TO_EXISTING_TAB_STORAGE_KEY,
     OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
+    DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY,
     THEME_COLOR_STORAGE_KEY
   ]);
 
@@ -1115,6 +1185,12 @@ export async function loadPopupInitialData(): Promise<PopupInitialStorageData> {
   );
   openTabSearchEnabledSetting.updateCache(openTabSearchEnabled);
 
+  const defaultSearchFallbackEnabled = resolveBooleanSettingValue(
+    sourceAreaData[DEFAULT_SEARCH_FALLBACK_ENABLED_STORAGE_KEY],
+    DEFAULT_SEARCH_FALLBACK_ENABLED
+  );
+  defaultSearchFallbackEnabledSetting.updateCache(defaultSearchFallbackEnabled);
+
   const themeColor = parseValidThemeColor(sourceAreaData[THEME_COLOR_STORAGE_KEY]);
   updateThemeColorCache(themeColor);
 
@@ -1128,6 +1204,7 @@ export async function loadPopupInitialData(): Promise<PopupInitialStorageData> {
     openInCurrentIfNewTab,
     switchToExistingTab,
     openTabSearchEnabled,
+    defaultSearchFallbackEnabled,
     themeColor
   };
 }
@@ -1463,6 +1540,7 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
         clearSwitchToExistingTabCache();
         clearOpenTabSearchEnabledCache();
         clearOpenNickmarkOnNewTabCache();
+        clearDefaultSearchFallbackEnabledCache();
         clearThemeColorCache();
       }
       if (changes.maxBatchOpenTabs) {
@@ -1485,7 +1563,8 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
       openInCurrentIfNewTabSetting,
       switchToExistingTabSetting,
       openTabSearchEnabledSetting,
-      openNickmarkOnNewTabSetting
+      openNickmarkOnNewTabSetting,
+      defaultSearchFallbackEnabledSetting
     ]) {
       if (changes[setting.storageKey]) {
         if (
