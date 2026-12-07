@@ -47,7 +47,10 @@
         ref="searchInputRef"
         v-model="query"
         class="palette-input"
+        :class="{ 'is-opening': isOpeningPage }"
         :placeholder="searchPlaceholder"
+        :readonly="isOpeningPage"
+        :aria-busy="isOpeningPage"
         autofocus
         autocomplete="off"
         spellcheck="false"
@@ -68,6 +71,7 @@
           rounded
           size="small"
           tabindex="-1"
+          :disabled="isOpeningPage"
           :aria-label="tr('openOptionsTooltip') || 'ブックマーク一覧画面を開く'"
           v-tooltip.bottom="tr('openOptionsTooltip') || 'ブックマーク一覧画面を開く'"
           @click="openOptions"
@@ -80,6 +84,7 @@
           rounded
           size="small"
           tabindex="-1"
+          :disabled="isOpeningPage"
           :aria-label="tr('openPreferencesTooltip') || '設定画面を開く'"
           v-tooltip.bottom="tr('openPreferencesTooltip') || '設定画面を開く'"
           @click="openPreferences"
@@ -136,6 +141,27 @@
           :loading="isExecuting"
           @click="confirmBatchOpen"
         />
+      </div>
+    </div>
+
+    <!-- ページ遷移確定後の読み込み中表示（候補リスト・Tips をすべて非表示にして表示） -->
+    <div
+      v-else-if="openingTarget"
+      class="palette-opening"
+      role="status"
+      aria-live="polite"
+    >
+      <i class="pi pi-spin pi-spinner opening-spinner" aria-hidden="true" />
+      <div class="opening-body">
+        <div class="opening-status-text">
+          {{ tr('popupOpeningPage') || 'ページを開いています...' }}
+        </div>
+        <div v-if="openingTarget.title" class="opening-target-title">
+          {{ openingTarget.title }}
+        </div>
+        <div v-if="openingTarget.subtitle" class="opening-target-subtitle">
+          {{ openingTarget.subtitle }}
+        </div>
       </div>
     </div>
 
@@ -327,6 +353,7 @@ import {
   OPEN_IN_CURRENT_IF_NEW_TAB_STORAGE_KEY,
   OPEN_IN_NEW_TAB_STORAGE_KEY,
   OPEN_TAB_SEARCH_ENABLED_STORAGE_KEY,
+  OpeningPageState,
   PaletteItem,
   PopupSearchMode,
   PresetId,
@@ -357,6 +384,11 @@ import {
   shouldShowDefaultSearchFallback
 } from './shared/defaultSearch';
 import { buildDirectUrlPaletteItem } from './shared/directUrl';
+import {
+  resolveOpeningPageStateForCommand,
+  resolveOpeningPageStateForItem,
+  shouldKeepOpeningStateAfterNavigation
+} from './shared/openingState';
 import {
   createPointerSelectionState,
   PointerSelectionState,
@@ -463,11 +495,20 @@ const isHistorySearchPending = ref(false);
 const i18nVersion = ref(0);
 const i18nReady = ref<boolean>(hasI18nMessagesReady());
 const isExecuting = ref(false);
+const openingTarget = ref<OpeningPageState | null>(null);
 const feedback = ref<FeedbackState | null>(null);
 const pendingBatchConfirm = ref<BatchOpenConfirmationData | null>(null);
 const failedFavicons = ref<Set<string>>(new Set());
 const currentTipIndex = ref<number>(pickRandomTipIndex(POPUP_TIPS.length));
 const pointerSelectionState = ref<PointerSelectionState>(createPointerSelectionState());
+
+/**
+ * ページ遷移が確定して読み込み中ビューを表示しているかどうかを返します。
+ * @returns 読み込み中表示中の場合は true
+ */
+const isOpeningPage = computed((): boolean => {
+  return openingTarget.value !== null;
+});
 
 /**
  * 実際のマウス移動を検知してホバーによる選択・背景色が有効になっているかどうかを返します。
@@ -689,7 +730,7 @@ const items = computed((): PaletteItem[] => {
  * @returns リスト表示条件を満たす場合は true
  */
 const shouldShowList = computed((): boolean => {
-  if (pendingBatchConfirm.value) return false;
+  if (pendingBatchConfirm.value || isOpeningPage.value) return false;
   return searchMode.value !== 'all' || query.value.trim().length > 0;
 });
 
@@ -750,6 +791,7 @@ const shouldShowTips = computed((): boolean => {
     searchMode.value === 'all' &&
     query.value.trim().length === 0 &&
     !pendingBatchConfirm.value &&
+    !isOpeningPage.value &&
     !feedback.value &&
     i18nReady.value &&
     currentTip.value !== null
@@ -814,9 +856,23 @@ watch(syncItems, (newSyncItems, oldSyncItems) => {
 
 // 検索入力および検索モードに応じて非同期でブラウザ履歴を検索し、レースコンディションを防ぎつつ候補へ反映する
 watch(
-  [query, searchMode, isHistorySearchActive, pendingBatchConfirm, bookmarkItems, openTabItems],
-  ([newQuery, currentMode, historyActive, batchConfirm, currentBookmarks, currentOpenTabs]) => {
+  [query, searchMode, isHistorySearchActive, pendingBatchConfirm, isOpeningPage, bookmarkItems, openTabItems],
+  ([
+    newQuery,
+    currentMode,
+    historyActive,
+    batchConfirm,
+    openingPage,
+    currentBookmarks,
+    currentOpenTabs
+  ]) => {
     clearHistoryDebounceTimer();
+
+    if (openingPage) {
+      historyRequestSeq += 1;
+      isHistorySearchPending.value = false;
+      return;
+    }
 
     const isDedicatedHistory = currentMode === 'history';
     const historyOptions = isDedicatedHistory
@@ -866,7 +922,7 @@ watch(
         limit,
         historyOptions
       );
-      if (seq !== historyRequestSeq) return;
+      if (seq !== historyRequestSeq || isOpeningPage.value) return;
       if (
         searchMode.value !== currentMode ||
         !isHistorySearchActive.value ||
@@ -1016,10 +1072,34 @@ const markFaviconFailed = (url?: string): void => {
 };
 
 /**
+ * ページ遷移の確定直後に読み込み中表示へ切り替え、待機中・進行中の履歴検索を即座にキャンセルします。
+ * @param target - 表示する遷移先ターゲット情報
+ * @returns なし
+ */
+const startOpeningPage = (target: OpeningPageState): void => {
+  clearFeedbackDismissTimer();
+  feedback.value = null;
+  clearHistoryDebounceTimer();
+  historyRequestSeq += 1;
+  isHistorySearchPending.value = false;
+  suppressPointerHover();
+  openingTarget.value = target;
+};
+
+/**
+ * ページ遷移の読み込み中表示を解除し、通常操作可能な状態へ戻します。
+ * @returns なし
+ */
+const clearOpeningPage = (): void => {
+  openingTarget.value = null;
+};
+
+/**
  * ユーザーによる直接入力時に、進行中の自動クローズおよび過去フィードバックをクリアします。
  * @returns なし
  */
 const handleUserInput = (): void => {
+  if (isOpeningPage.value) return;
   suppressPointerHover();
   clearFeedbackDismissTimer();
   feedback.value = null;
@@ -1040,6 +1120,7 @@ const cycleTip = async (): Promise<void> => {
  * @returns 処理完了を示す Promise
  */
 const openOptions = async (): Promise<void> => {
+  if (isOpeningPage.value) return;
   if (chrome.runtime.openOptionsPage) {
     await chrome.runtime.openOptionsPage();
     await closeCurrentContext();
@@ -1060,6 +1141,7 @@ const openOptions = async (): Promise<void> => {
  * @returns 処理完了を示す Promise
  */
 const openPreferences = async (): Promise<void> => {
+  if (isOpeningPage.value) return;
   const prefsUrl = chrome.runtime.getURL('preferences.html');
   if (isNewTabMode.value && currentTab.value?.id !== undefined) {
     await chrome.tabs.update(currentTab.value.id, { url: prefsUrl });
@@ -1194,15 +1276,20 @@ const runCommandInPopup = async (commandText: string): Promise<void> => {
       await closeCurrentContext();
       break;
     case 'executed_keep_open':
-      await focusSearchInput();
+      // 新しいタブモードで :ls / :prefs / :help が現在タブ遷移を開始した場合は読み込み中表示を維持する
+      if (!isOpeningPage.value) {
+        await focusSearchInput();
+      }
       break;
     case 'success_toast':
+      clearOpeningPage();
       bookmarksSnapshot.value = await loadBookmarksData();
       query.value = '';
       showSuccessFeedback(result.message || '');
       await focusSearchInput();
       break;
     case 'info_prompt':
+      clearOpeningPage();
       feedback.value = {
         severity: 'info',
         message: result.message || ''
@@ -1213,11 +1300,13 @@ const runCommandInPopup = async (commandText: string): Promise<void> => {
       await focusSearchInput();
       break;
     case 'needs_confirmation':
+      clearOpeningPage();
       if (result.confirmation) {
         pendingBatchConfirm.value = result.confirmation;
       }
       break;
     case 'error':
+      clearOpeningPage();
       feedback.value = {
         severity: 'error',
         message: result.message || ''
@@ -1436,10 +1525,18 @@ const executeItem = async (
   disposition: TabDisposition,
   allowSwitchToExistingTab: boolean = false
 ): Promise<void> => {
-  if (isExecuting.value) return;
+  if (isExecuting.value || isOpeningPage.value) return;
   clearFeedbackDismissTimer();
   feedback.value = null;
   isExecuting.value = true;
+
+  const nextOpening = resolveOpeningPageStateForItem(item, disposition, {
+    translate: tr,
+    locale: getCurrentLocale()
+  });
+  if (nextOpening) {
+    startOpeningPage(nextOpening);
+  }
 
   try {
     if (item.kind === 'completion') {
@@ -1467,6 +1564,16 @@ const executeItem = async (
         item.matchTarget?.nickname,
         navigationOptions
       );
+      if (
+        isOpeningPage.value &&
+        !shouldKeepOpeningStateAfterNavigation({
+          isNewTabMode: isNewTabMode.value,
+          disposition,
+          switchedToExistingTab
+        })
+      ) {
+        clearOpeningPage();
+      }
       if (isNewTabMode.value) {
         if (switchedToExistingTab) {
           await closeCurrentContext();
@@ -1483,6 +1590,7 @@ const executeItem = async (
 
     if (item.kind === 'tab') {
       if (typeof item.tabId !== 'number') {
+        clearOpeningPage();
         feedback.value = {
           severity: 'error',
           message:
@@ -1498,6 +1606,7 @@ const executeItem = async (
         await closeCurrentContext();
       } catch (err: unknown) {
         console.warn('開いているタブへの切り替えに失敗しました:', err);
+        clearOpeningPage();
         // すでに閉じられたタブをスナップショットから除外して候補一覧を最新化する
         openTabsSnapshot.value = openTabsSnapshot.value.filter(tab => tab.id !== item.tabId);
         feedback.value = {
@@ -1518,6 +1627,16 @@ const executeItem = async (
         currentTab.value?.id,
         navigationOptions
       );
+      if (
+        isOpeningPage.value &&
+        !shouldKeepOpeningStateAfterNavigation({
+          isNewTabMode: isNewTabMode.value,
+          disposition,
+          switchedToExistingTab
+        })
+      ) {
+        clearOpeningPage();
+      }
       if (isNewTabMode.value) {
         if (switchedToExistingTab) {
           await closeCurrentContext();
@@ -1535,6 +1654,16 @@ const executeItem = async (
     if (item.kind === 'web_search') {
       try {
         await executeDefaultSearch(item.executeValue, disposition, currentTab.value?.id);
+        if (
+          isOpeningPage.value &&
+          !shouldKeepOpeningStateAfterNavigation({
+            isNewTabMode: isNewTabMode.value,
+            disposition,
+            switchedToExistingTab: false
+          })
+        ) {
+          clearOpeningPage();
+        }
         if (isNewTabMode.value) {
           if (disposition === 'newBackgroundTab') {
             await focusSearchInput();
@@ -1546,6 +1675,7 @@ const executeItem = async (
         }
       } catch (err: unknown) {
         console.warn('デフォルト検索エンジンでの検索に失敗しました:', err);
+        clearOpeningPage();
         feedback.value = {
           severity: 'error',
           message:
@@ -1625,10 +1755,12 @@ const executeItem = async (
     }
   } catch (err: unknown) {
     console.error('コマンドパレット実行エラー:', err);
+    clearOpeningPage();
     feedback.value = {
       severity: 'error',
       message: err instanceof Error ? err.message : String(err)
     };
+    await focusSearchInput();
   } finally {
     isExecuting.value = false;
   }
@@ -1640,6 +1772,7 @@ const executeItem = async (
  * @returns 処理完了を示す Promise
  */
 const executeSelectedOrQuery = async (event: KeyboardEvent): Promise<void> => {
+  if (isExecuting.value || isOpeningPage.value) return;
   const target = items.value[selectedIndex.value] ?? items.value[0];
   if (target) {
     await executeItem(target, getDispositionFromEvent(event), !hasTabModifierKey(event));
@@ -1651,7 +1784,27 @@ const executeSelectedOrQuery = async (event: KeyboardEvent): Promise<void> => {
   if (!trimmed) return;
 
   if (searchMode.value === 'all' && isCommandPrefixQuery(trimmed)) {
-    await runCommandInPopup(trimmed);
+    isExecuting.value = true;
+    const nextOpening = resolveOpeningPageStateForCommand(trimmed, undefined, {
+      translate: tr,
+      locale: getCurrentLocale()
+    });
+    if (nextOpening) {
+      startOpeningPage(nextOpening);
+    }
+    try {
+      await runCommandInPopup(trimmed);
+    } catch (err: unknown) {
+      console.error('コマンド実行エラー:', err);
+      clearOpeningPage();
+      feedback.value = {
+        severity: 'error',
+        message: err instanceof Error ? err.message : String(err)
+      };
+      await focusSearchInput();
+    } finally {
+      isExecuting.value = false;
+    }
   } else {
     feedback.value = {
       severity: 'warn',
@@ -1711,6 +1864,13 @@ const handleInputKeyDown = (event: KeyboardEvent): void => {
   // 日本語 IME 変換確定中の Enter による誤実行を防止する
   if (event.isComposing || event.keyCode === 229) return;
 
+  if (isOpeningPage.value) {
+    if (event.key !== 'Escape') {
+      event.preventDefault();
+    }
+    return;
+  }
+
   if (event.key === 'ArrowDown' || (event.ctrlKey && !event.metaKey && !event.altKey && (event.key === 'n' || event.key === 'N'))) {
     event.preventDefault();
     moveSelection(1);
@@ -1755,12 +1915,37 @@ const handleInputKeyDown = (event: KeyboardEvent): void => {
 };
 
 /**
+ * 読み込み中表示中に Escape キーが押された際の処理を実行します。
+ * ポップアップモードではポップアップを閉じ、新しいタブモードでは読み込み中表示を解除して検索欄へフォーカスを戻します。
+ * @param event - キーボードイベント
+ * @returns なし
+ */
+const handleOpeningEscape = (event: KeyboardEvent): void => {
+  if (!isOpeningPage.value || event.defaultPrevented) return;
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key !== 'Escape') return;
+
+  event.preventDefault();
+  if (isNewTabMode.value) {
+    clearOpeningPage();
+    void focusSearchInput();
+  } else {
+    closePopup();
+  }
+};
+
+/**
  * ポップアップ全体のグローバルキー操作（Esc によるモード解除・クローズ、確認ダイアログ上の Enter/Esc）を処理します。
  * @param event - キーボードイベント
  * @returns なし
  */
 const handleGlobalKeyDown = (event: KeyboardEvent): void => {
   if (event.isComposing || event.keyCode === 229) return;
+
+  if (isOpeningPage.value) {
+    handleOpeningEscape(event);
+    return;
+  }
 
   if (pendingBatchConfirm.value) {
     if (event.key === 'Escape') {
@@ -1818,6 +2003,7 @@ const handlePopupStorageChanged = async (
   }
   if (
     isNewTabMode.value &&
+    !isOpeningPage.value &&
     (changes.bookmarks ||
       changes.isSyncEnabled ||
       Object.keys(changes).some(k => k.startsWith(SYNC_KEY_PREFIX)))
@@ -1874,7 +2060,7 @@ const refreshOpenTabsSnapshot = async (): Promise<void> => {
  * @returns なし
  */
 const handleNewTabWindowFocus = (): void => {
-  if (!isNewTabMode.value) return;
+  if (!isNewTabMode.value || isOpeningPage.value) return;
   void refreshOpenTabsSnapshot();
   if (!pendingBatchConfirm.value) {
     const active = document.activeElement;
@@ -1889,7 +2075,7 @@ const handleNewTabWindowFocus = (): void => {
  * @returns なし
  */
 const handleNewTabVisibilityChange = (): void => {
-  if (!isNewTabMode.value || document.visibilityState !== 'visible') return;
+  if (!isNewTabMode.value || isOpeningPage.value || document.visibilityState !== 'visible') return;
   void refreshOpenTabsSnapshot();
 };
 
@@ -1901,6 +2087,9 @@ const handleNewTabVisibilityChange = (): void => {
 onMounted(async (): Promise<void> => {
   if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
     chrome.storage.onChanged.addListener(handlePopupStorageChanged);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleOpeningEscape);
   }
   if (isNewTabMode.value && typeof window !== 'undefined' && typeof document !== 'undefined') {
     window.addEventListener('focus', handleNewTabWindowFocus);
@@ -1984,6 +2173,9 @@ onMounted(async (): Promise<void> => {
 onUnmounted(() => {
   if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
     chrome.storage.onChanged.removeListener(handlePopupStorageChanged);
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleOpeningEscape);
   }
   if (isNewTabMode.value && typeof window !== 'undefined' && typeof document !== 'undefined') {
     window.removeEventListener('focus', handleNewTabWindowFocus);
@@ -2095,6 +2287,58 @@ onUnmounted(() => {
 .palette-input:focus {
   outline: none;
   box-shadow: none;
+}
+
+.palette-input.is-opening {
+  color: var(--p-text-muted-color);
+  cursor: default;
+}
+
+.palette-opening {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 0.9rem;
+  min-height: 68px;
+  box-sizing: border-box;
+  background-color: var(--p-content-background);
+  color: var(--p-text-color);
+}
+
+.opening-spinner {
+  font-size: 1.15rem;
+  color: var(--p-primary-color, #10b981);
+  flex-shrink: 0;
+}
+
+.opening-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.opening-status-text {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--p-text-color);
+}
+
+.opening-target-title {
+  font-size: 0.82rem;
+  color: var(--p-text-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opening-target-subtitle {
+  font-size: 0.76rem;
+  color: var(--p-text-muted-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .palette-header-actions {

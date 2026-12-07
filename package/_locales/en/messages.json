@@ -805,5 +805,8 @@
   },
   "popupDirectUrlTag": {
     "message": "URL"
+  },
+  "popupOpeningPage": {
+    "message": "Opening page..."
   }
 }

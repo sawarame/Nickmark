@@ -149,6 +149,16 @@ export interface PaletteItem {
 export type TabDisposition = 'currentTab' | 'newForegroundTab' | 'newBackgroundTab';
 
 /**
+ * ページ遷移確定後にコマンドパレット／新しいタブへ表示する読み込み中ターゲット情報
+ */
+export interface OpeningPageState {
+  /** 確定した遷移先のタイトル（1 行省略表示） */
+  title: string;
+  /** 確定した遷移先の URL または補足説明（1 行省略表示、任意） */
+  subtitle?: string;
+}
+
+/**
  * 共通コマンド実行エンジンの処理結果ステータス
  */
 export type CommandExecutionOutcome =
