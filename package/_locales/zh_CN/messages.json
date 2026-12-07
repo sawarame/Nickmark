@@ -805,5 +805,8 @@
   },
   "popupDirectUrlTag": {
     "message": "URL"
+  },
+  "popupOpeningPage": {
+    "message": "正在打开页面..."
   }
 }

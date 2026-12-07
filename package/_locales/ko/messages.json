@@ -805,5 +805,8 @@
   },
   "popupDirectUrlTag": {
     "message": "URL"
+  },
+  "popupOpeningPage": {
+    "message": "페이지를 여는 중..."
   }
 }
