@@ -36,6 +36,14 @@ export interface FindMatchingFoldersOptions {
 }
 
 /**
+ * 通常検索時の候補絞り込みオプション設定
+ */
+export interface RegularSearchOptions {
+  /** ブックマークレット（`javascript:` スキーム）を通常検索候補から除外する場合は true（既定: false） */
+  excludeBookmarklets?: boolean;
+}
+
+/**
  * フォルダパスを大文字・小文字を区別しないアルファベット順で比較します。
  * @param a - 比較対象のフォルダパス 1
  * @param b - 比較対象のフォルダパス 2
@@ -210,12 +218,15 @@ function getSortedNicknames(bookmarks: Record<string, BookmarkEntry[]>): string[
  * 通常検索の入力テキストを解析し、マッチ度ティア・ピン留め・スコア順にソートされた候補リストを返します。
  * @param text - 検索欄に入力された検索文字列
  * @param bookmarks - 現在のブックマークデータ
+ * @param options - ブックマークレット除外などの通常検索オプション（任意）
  * @returns ソート済みの検索マッチ結果配列
  */
 export function resolveRegularSearchMatches(
   text: string,
-  bookmarks: Record<string, BookmarkEntry[]>
+  bookmarks: Record<string, BookmarkEntry[]>,
+  options: RegularSearchOptions = {}
 ): ResolvedSearchMatch[] {
+  const { excludeBookmarklets = false } = options;
   const trimmed = stripZeroWidthChars(text).trim();
   if (!trimmed) return [];
 
@@ -255,6 +266,10 @@ export function resolveRegularSearchMatches(
     }
 
     for (const entry of entries) {
+      if (excludeBookmarklets && isBookmarkletUrl(entry.url)) {
+        continue;
+      }
+
       const dynamic = isDynamicUrl(entry.url);
       let addedInNickTier = false;
 
@@ -356,11 +371,13 @@ function createRegularFolderPaletteItem(folder: FolderInfo, explicit: boolean): 
  * フォルダ一括オープン候補、通常 URL、動的 URL、ブックマークレットを構造化して返します。
  * @param rawQuery - 検索欄の入力文字列
  * @param bookmarks - 現在のブックマークデータ
+ * @param options - ブックマークレット除外などの通常検索オプション（任意）
  * @returns コマンドパレット候補アイテムの配列
  */
 export function buildRegularPaletteItems(
   rawQuery: string,
-  bookmarks: Record<string, BookmarkEntry[]>
+  bookmarks: Record<string, BookmarkEntry[]>,
+  options: RegularSearchOptions = {}
 ): PaletteItem[] {
   const trimmed = stripZeroWidthChars(rawQuery).trim();
   if (!trimmed) return [];
@@ -371,7 +388,7 @@ export function buildRegularPaletteItems(
     return [];
   }
 
-  const allMatches = resolveRegularSearchMatches(trimmed, bookmarks);
+  const allMatches = resolveRegularSearchMatches(trimmed, bookmarks, options);
   const folders = extractFolders(bookmarks);
   const isExplicitFolderInput = trimmed.endsWith('/');
 
@@ -763,22 +780,25 @@ export function buildCommandPaletteItems(
 /**
  * コマンドパレットの入力文字列を解析し、表示する候補リストを構築します。
  * 入力が空の場合は仕様に従い空配列を返します。
+ * コマンドモード（`:` または `;` プレフィックス）には `options.excludeBookmarklets` を適用しません。
  * @param rawQuery - 検索欄の入力文字列
  * @param bookmarks - 現在のブックマークデータ
  * @param currentTab - 登録プレビュー等に使用する現在アクティブタブ情報（任意）
+ * @param options - 通常検索時のブックマークレット除外などのオプション（任意）
  * @returns パレットに表示する候補アイテムの配列
  */
 export function buildPaletteSuggestions(
   rawQuery: string,
   bookmarks: Record<string, BookmarkEntry[]>,
-  currentTab?: { url?: string; title?: string }
+  currentTab?: { url?: string; title?: string },
+  options: RegularSearchOptions = {}
 ): PaletteItem[] {
   const clean = stripZeroWidthChars(rawQuery);
   if (!clean.trim()) return [];
   if (isCommandPrefixQuery(clean)) {
     return buildCommandPaletteItems(clean, bookmarks, currentTab);
   }
-  return buildRegularPaletteItems(clean, bookmarks);
+  return buildRegularPaletteItems(clean, bookmarks, options);
 }
 
 /**
