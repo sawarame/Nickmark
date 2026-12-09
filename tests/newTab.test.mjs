@@ -192,6 +192,9 @@ let urlMod;
 let storageMod;
 let newTabMod;
 let commandsMod;
+let searchMod;
+let presetsMod;
+let defaultSearchMod;
 let typesMod;
 
 before(() => {
@@ -220,7 +223,10 @@ before(() => {
         path.join(repoRoot, 'src/shared/url.ts'),
         path.join(repoRoot, 'src/shared/storage.ts'),
         path.join(repoRoot, 'src/shared/newTab.ts'),
-        path.join(repoRoot, 'src/shared/commands.ts')
+        path.join(repoRoot, 'src/shared/commands.ts'),
+        path.join(repoRoot, 'src/shared/search.ts'),
+        path.join(repoRoot, 'src/shared/presets.ts'),
+        path.join(repoRoot, 'src/shared/defaultSearch.ts')
       ]
     }),
     'utf8'
@@ -235,6 +241,9 @@ before(() => {
   storageMod = require(path.join(tempDir, 'shared/storage.js'));
   newTabMod = require(path.join(tempDir, 'shared/newTab.js'));
   commandsMod = require(path.join(tempDir, 'shared/commands.js'));
+  searchMod = require(path.join(tempDir, 'shared/search.js'));
+  presetsMod = require(path.join(tempDir, 'shared/presets.js'));
+  defaultSearchMod = require(path.join(tempDir, 'shared/defaultSearch.js'));
   typesMod = require(path.join(tempDir, 'shared/types.js'));
 });
 
@@ -562,6 +571,263 @@ describe('新しいタブモードでの遷移・コマンド実行挙動 (comma
     assert.equal(helpRes.outcome, 'executed_keep_open');
     assert.equal(mock.callLog.tabsUpdate[0].tabId, 50);
     assert.match(mock.callLog.tabsUpdate[0].props.url, /^https:\/\/sawara\.me\//);
+  });
+
+  test('新しいタブページ上でも :add <name> javascript:... によるブックマークレット直接登録と :rm による削除ができる', async () => {
+    mock.resetAll();
+    storageMod.updateSyncEnabledCache(false);
+    storageMod.clearBookmarksCache();
+
+    const newTabObj = {
+      id: 50,
+      windowId: 10,
+      url: 'chrome-extension://test-extension-id/newtab.html',
+      title: '新しいタブ - Nickmark'
+    };
+
+    // ブックマークレットの直接登録が成功する
+    const addBmlRes = await commandsMod.executeNickmarkCommand(
+      ':add myjs javascript:(() => { alert("hello"); })();',
+      newTabObj,
+      { isNewTabPage: true }
+    );
+    assert.equal(addBmlRes.outcome, 'success_toast');
+    const saved = await storageMod.loadBookmarksData(true);
+    assert.equal(saved.myjs?.length, 1);
+    assert.equal(saved.myjs[0].url, 'javascript:(() => { alert("hello"); })();');
+
+    // :rm で登録済みブックマークレットを削除できる
+    const rmBmlRes = await commandsMod.executeNickmarkCommand(':rm myjs', newTabObj, {
+      isNewTabPage: true
+    });
+    assert.equal(rmBmlRes.outcome, 'success_toast');
+    const afterRm = await storageMod.loadBookmarksData(true);
+    assert.equal(afterRm.myjs, undefined);
+  });
+});
+
+describe('新しいタブモードの通常検索ブックマークレット除外 (search.ts / presets.ts)', () => {
+  /**
+   * テスト用のブックマークエントリを生成するヘルパー関数
+   * @param url - ブックマーク URL またはブックマークレットコード
+   * @param title - 表示タイトル
+   * @param score - 学習スコア（既定: 1.0）
+   * @param isPinned - ピン留め状態（既定: false）
+   * @returns 生成されたブックマークエントリ
+   */
+  const createEntry = (url, title, score = 1.0, isPinned = false) => ({
+    url,
+    title,
+    score,
+    last_used_at: 0,
+    created_at: 0,
+    is_pinned: isPinned
+  });
+
+  test('excludeBookmarklets: true 時はユーザー登録および定番プリセットのブックマークレットが通常検索候補から除外され、通常ポップアップ相当（既定/false）では表示される', () => {
+    const userBookmarks = {
+      myjs: [createEntry('javascript:alert(1)', 'My JS Tool', 10, true)],
+      upperjs: [createEntry('  JAVASCRIPT:console.log("hi")', 'Upper JS Tool', 8)],
+      mixed: [
+        createEntry('javascript:void(0)', 'Mixed Bookmarklet', 20, true),
+        createEntry('https://example.com/mixed', 'Mixed Normal Site', 2)
+      ],
+      docs: [createEntry('https://example.com/docs', 'Docs', 5)]
+    };
+
+    const merged = presetsMod.mergeBookmarksWithPresets(
+      userBookmarks,
+      ['g', 'mdlink', 'htmllink', 'wayback'],
+      'ja'
+    );
+
+    // ユーザー登録ブックマークレット（小文字・大文字・空白付き）は newtab 通常検索から除外される
+    assert.deepEqual(
+      searchMod.resolveRegularSearchMatches('myjs', merged, { excludeBookmarklets: true }),
+      []
+    );
+    assert.deepEqual(
+      searchMod.buildRegularPaletteItems('myjs', merged, { excludeBookmarklets: true }),
+      []
+    );
+    assert.deepEqual(
+      searchMod.buildPaletteSuggestions('upperjs', merged, undefined, { excludeBookmarklets: true }),
+      []
+    );
+
+    // 定番プリセットのブックマークレット種別（mdlink / htmllink / wayback）もすべて除外される
+    for (const presetNick of ['mdlink', 'htmllink', 'wayback']) {
+      assert.deepEqual(
+        searchMod.buildPaletteSuggestions(presetNick, merged, undefined, {
+          excludeBookmarklets: true
+        }),
+        [],
+        `プリセット ${presetNick} が newtab 通常検索候補から除外されていません`
+      );
+      // 通常のポップアップ相当（オプション省略 / false）では従来どおり表示される
+      const popupItems = searchMod.buildPaletteSuggestions(presetNick, merged);
+      assert.ok(
+        popupItems.some(item => item.kind === 'bookmarklet' && item.badge === presetNick),
+        `通常ポップアップでプリセット ${presetNick} が表示されません`
+      );
+    }
+
+    // 動的 URL プリセット（g）や通常ブックマーク（docs）は newtab 通常検索でも表示される
+    const googleItems = searchMod.buildPaletteSuggestions('g nickmark', merged, undefined, {
+      excludeBookmarklets: true
+    });
+    assert.equal(googleItems.length, 1);
+    assert.equal(googleItems[0].kind, 'bookmark');
+    assert.equal(googleItems[0].badge, 'g');
+    assert.equal(googleItems[0].executeValue, 'https://www.google.com/search?q=nickmark');
+
+    // 同一ニックネームに通常 URL とブックマークレットが混在する場合は通常 URL のみ残る
+    const mixedNewTab = searchMod.buildPaletteSuggestions('mixed', merged, undefined, {
+      excludeBookmarklets: true
+    });
+    assert.equal(mixedNewTab.length, 1);
+    assert.equal(mixedNewTab[0].kind, 'bookmark');
+    assert.equal(mixedNewTab[0].executeValue, 'https://example.com/mixed');
+
+    // 通常ポップアップ相当ではユーザー登録ブックマークレットも両方表示される
+    const mixedPopup = searchMod.buildPaletteSuggestions('mixed', merged, undefined, {
+      excludeBookmarklets: false
+    });
+    assert.equal(mixedPopup.length, 2);
+    assert.equal(mixedPopup[0].kind, 'bookmarklet');
+    assert.equal(mixedPopup[1].kind, 'bookmark');
+  });
+
+  test('ブックマークレットの除外は最大 30 件上限カットより前のマッチング段階で行われ、通常ブックマークの表示枠を減らさない', () => {
+    const bookmarks = {};
+    // 高スコア・ピン留めされたブックマークレットを 25 件登録する
+    for (let i = 1; i <= 25; i++) {
+      bookmarks[`item_bml_${String(i).padStart(2, '0')}`] = [
+        createEntry(`javascript:void(${i})`, `Bookmarklet ${i}`, 100 + i, true)
+      ];
+    }
+    // 通常ブックマークを 35 件登録する
+    for (let i = 1; i <= 35; i++) {
+      bookmarks[`item_url_${String(i).padStart(2, '0')}`] = [
+        createEntry(`https://example.com/item/${i}`, `Item ${i}`, 10 + i * 0.1, false)
+      ];
+    }
+
+    const newTabItems = searchMod.buildRegularPaletteItems('item_', bookmarks, {
+      excludeBookmarklets: true
+    });
+    // 上限 30 件すべてが通常ブックマークで埋まり、ブックマークレットが 1 件も混ざらないこと
+    assert.equal(newTabItems.length, 30);
+    assert.ok(newTabItems.every(item => item.kind === 'bookmark'));
+
+    // 比較: 通常ポップアップ相当では高スコア・ピン留めのブックマークレット 25 件＋通常ブックマーク 5 件の計 30 件になる
+    const popupItems = searchMod.buildRegularPaletteItems('item_', bookmarks, {
+      excludeBookmarklets: false
+    });
+    assert.equal(popupItems.length, 30);
+    assert.equal(popupItems.filter(item => item.kind === 'bookmarklet').length, 25);
+    assert.equal(popupItems.filter(item => item.kind === 'bookmark').length, 5);
+  });
+
+  test('ブックマークレットのみ一致するクエリではブックマーク候補 0 件扱いとなり、デフォルト検索エンジンフォールバック候補が先頭候補として成立する', () => {
+    const merged = presetsMod.mergeBookmarksWithPresets(
+      {
+        myscript: [createEntry('javascript:alert(1)', 'My Script', 50, true)]
+      },
+      ['mdlink', 'htmllink', 'wayback'],
+      'ja'
+    );
+
+    for (const query of ['myscript', 'mdlink', 'wayback']) {
+      const bookmarkItems = searchMod.buildPaletteSuggestions(query, merged, undefined, {
+        excludeBookmarklets: true
+      });
+      assert.deepEqual(bookmarkItems, []);
+
+      const showFallback = defaultSearchMod.shouldShowDefaultSearchFallback({
+        enabled: true,
+        searchMode: 'all',
+        hasPendingBatchConfirm: false,
+        rawQuery: query
+      });
+      assert.equal(showFallback, true);
+
+      const fallbackItem = defaultSearchMod.buildDefaultSearchPaletteItem(query);
+      assert.ok(fallbackItem);
+      const syncItems = [...bookmarkItems, fallbackItem];
+      assert.equal(syncItems[0].kind, 'web_search');
+      assert.equal(syncItems[0].executeValue, query);
+    }
+  });
+
+  test('ブックマークレットのみを含むフォルダは通常検索候補に表示されず、通常 URL を含むフォルダのみ表示される', () => {
+    const bookmarks = {
+      'tools/js1': [createEntry('javascript:alert(1)', 'JS 1')],
+      'tools/js2': [createEntry('javascript:alert(2)', 'JS 2')],
+      'work/app': [createEntry('https://example.com/app', 'Work App')],
+      'work/js': [createEntry('javascript:alert(3)', 'Work JS')]
+    };
+
+    const onlyBmlFolderItems = searchMod.buildRegularPaletteItems('tools/', bookmarks, {
+      excludeBookmarklets: true
+    });
+    assert.deepEqual(onlyBmlFolderItems, []);
+
+    const mixedFolderItems = searchMod.buildRegularPaletteItems('work/', bookmarks, {
+      excludeBookmarklets: true
+    });
+    assert.equal(mixedFolderItems.length, 2);
+    assert.equal(mixedFolderItems[0].kind, 'folder');
+    assert.equal(mixedFolderItems[0].folderPath, 'work');
+    assert.equal(mixedFolderItems[1].kind, 'bookmark');
+    assert.equal(mixedFolderItems[1].executeValue, 'https://example.com/app');
+  });
+
+  test('excludeBookmarklets: true でもコマンドモード（:add / ;add / :rm / ;rm）ではブックマークレット候補およびプレビューが維持される', () => {
+    const bookmarks = {
+      myjs: [createEntry('javascript:alert(1)', 'My JS', 10)],
+      mixed: [
+        createEntry('https://example.com/a', 'Site A', 5),
+        createEntry('javascript:alert(2)', 'Site JS', 5)
+      ]
+    };
+
+    // :add でブックマークレットを直接指定したプレビューが通常どおり生成される
+    const addItems = searchMod.buildPaletteSuggestions(
+      ':add newjs javascript:alert(1)',
+      bookmarks,
+      { url: 'chrome-extension://test-extension-id/newtab.html', title: 'New Tab' },
+      { excludeBookmarklets: true }
+    );
+    assert.equal(addItems[0].id, 'cmd:add:exec');
+    assert.equal(addItems[0].typeTag, '[JS]');
+    assert.equal(addItems[0].previewMeta?.mode, 'bookmarklet');
+
+    // ;add プレフィックスでも同様に維持される
+    const semiAddItems = searchMod.buildPaletteSuggestions(
+      ';a newjs javascript:alert(1)',
+      bookmarks,
+      undefined,
+      { excludeBookmarklets: true }
+    );
+    assert.equal(semiAddItems[0].id, 'cmd:add:exec');
+    assert.equal(semiAddItems[0].previewMeta?.mode, 'bookmarklet');
+
+    // :rm で単一ブックマークレットの候補が表示される
+    const rmSingleItems = searchMod.buildPaletteSuggestions(':rm myjs', bookmarks, undefined, {
+      excludeBookmarklets: true
+    });
+    assert.ok(rmSingleItems.some(item => item.executeValue === ':rm myjs'));
+
+    // :rm で複数 URL（通常 URL + ブックマークレット）の個別削除候補にもブックマークレットが含まれる
+    const rmMixedItems = searchMod.buildPaletteSuggestions(';rm mixed', bookmarks, undefined, {
+      excludeBookmarklets: true
+    });
+    assert.ok(
+      rmMixedItems.some(
+        item => item.typeTag === '[JS]' && item.executeValue === ':rm mixed javascript:alert(2)'
+      )
+    );
   });
 });
 

@@ -627,6 +627,7 @@ const searchableBookmarks = computed((): Record<string, BookmarkEntry[]> => {
 /**
  * 検索入力文字列に基づいて同期算出されるブックマーク・コマンド候補リストを返します。
  * 専用検索モード（タブ／履歴）中、または入力が空の場合は空配列を返します。
+ * 新しいタブモード時の通常検索では、ユーザー登録および定番プリセットのブックマークレット候補を除外します。
  * @returns ブックマーク・コマンド系パレット候補アイテム配列
  */
 const bookmarkItems = computed((): PaletteItem[] => {
@@ -634,10 +635,17 @@ const bookmarkItems = computed((): PaletteItem[] => {
   const targetBookmarks = isCommandInput.value
     ? bookmarksSnapshot.value
     : searchableBookmarks.value;
-  return buildPaletteSuggestions(query.value, targetBookmarks, {
-    url: currentTab.value?.url,
-    title: currentTab.value?.title
-  });
+  return buildPaletteSuggestions(
+    query.value,
+    targetBookmarks,
+    {
+      url: currentTab.value?.url,
+      title: currentTab.value?.title
+    },
+    {
+      excludeBookmarklets: isNewTabMode.value
+    }
+  );
 });
 
 /**
