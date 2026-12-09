@@ -371,8 +371,7 @@ describe('末尾スラッシュを含む URL / ドメインと通常フォルダ
           enabled: true,
           searchMode: 'all',
           hasPendingBatchConfirm: false,
-          rawQuery,
-          bookmarkItemsCount: 0
+          rawQuery
         }),
         true,
         `shouldShowDefaultSearchFallback: ${rawQuery}`
@@ -390,8 +389,7 @@ describe('末尾スラッシュを含む URL / ドメインと通常フォルダ
           enabled: true,
           searchMode: 'all',
           hasPendingBatchConfirm: false,
-          rawQuery,
-          bookmarkItemsCount: 0
+          rawQuery
         }),
         false,
         `shouldShowDefaultSearchFallback: ${rawQuery}`

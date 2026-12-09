@@ -270,13 +270,13 @@
               <div class="sync-label">
                 {{
                   t('defaultSearchFallbackLabel') ||
-                  'Search with default search engine when no bookmarks match'
+                  'Show default search engine option in regular search'
                 }}
               </div>
               <div class="sync-desc">
                 {{
                   t('defaultSearchFallbackDescription') ||
-                  'When enabled, if no bookmarks match your query in regular search mode, a fallback option appears below bookmarks to search with your browser default search engine.'
+                  "When enabled, an option to search your query with your browser's default search engine is always shown below bookmarks in regular search mode."
                 }}
               </div>
             </div>
@@ -286,7 +286,7 @@
                 :disabled="isSavingDefaultSearchFallbackEnabled"
                 :aria-label="
                   t('defaultSearchFallbackLabel') ||
-                  'Search with default search engine when no bookmarks match'
+                  'Show default search engine option in regular search'
                 "
                 @update:modelValue="handleDefaultSearchFallbackEnabledChange"
               />

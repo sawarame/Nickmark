@@ -190,7 +190,7 @@
           <span>{{ tr('popupDirectUrlSectionTitle') || 'URL を開く' }}</span>
         </div>
 
-        <!-- デフォルト検索エンジンフォールバック候補セクション見出し（通常検索時のみ表示） -->
+        <!-- デフォルト検索エンジン候補セクション見出し（通常検索時のみ表示） -->
         <div
           v-if="
             searchMode === 'all' &&
@@ -682,8 +682,8 @@ const directUrlItems = computed((): PaletteItem[] => {
 });
 
 /**
- * ブックマーク候補が 0 件の通常検索時にブックマーク（および URL 直接オープン）直下へ表示する
- * デフォルト検索エンジン用フォールバック候補リストを算出します。
+ * 通常検索時にブックマーク（および URL 直接オープン）直下へ表示する
+ * デフォルト検索エンジン候補リストを算出します。
  * @returns デフォルト検索エンジン候補アイテム配列（条件未達時は空配列）
  */
 const defaultSearchItems = computed((): PaletteItem[] => {
@@ -692,12 +692,11 @@ const defaultSearchItems = computed((): PaletteItem[] => {
     enabled: defaultSearchFallbackEnabled.value,
     searchMode: searchMode.value,
     hasPendingBatchConfirm: !!pendingBatchConfirm.value,
-    rawQuery: query.value,
-    bookmarkItemsCount: bookmarkItems.value.length
+    rawQuery: query.value
   });
   if (!shouldShow) return [];
-  const fallbackItem = buildDefaultSearchPaletteItem(query.value);
-  return fallbackItem ? [fallbackItem] : [];
+  const searchItem = buildDefaultSearchPaletteItem(query.value);
+  return searchItem ? [searchItem] : [];
 });
 
 /**

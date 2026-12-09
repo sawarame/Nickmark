@@ -772,10 +772,10 @@
     "message": "デフォルトの検索エンジン"
   },
   "defaultSearchFallbackLabel": {
-    "message": "一致するブックマークがないときはデフォルトの検索エンジンで検索する"
+    "message": "通常検索時にデフォルトの検索エンジンで検索する候補を表示する"
   },
   "defaultSearchFallbackDescription": {
-    "message": "有効にすると、通常検索でブックマーク候補が 0 件のときに、入力したワードをブラウザのデフォルト検索エンジンで検索する候補をブックマーク候補の下に表示します。"
+    "message": "有効にすると、通常検索時にブックマーク候補の有無にかかわらず、入力したワードをブラウザのデフォルト検索エンジンで検索する候補をブックマーク候補の下に表示します。"
   },
   "popupDefaultSearchSectionTitle": {
     "message": "Web 検索"
