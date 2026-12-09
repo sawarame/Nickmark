@@ -772,10 +772,10 @@
     "message": "默认搜索引擎"
   },
   "defaultSearchFallbackLabel": {
-    "message": "未匹配到书签时使用默认搜索引擎搜索"
+    "message": "常规搜索时显示默认搜索引擎搜索选项"
   },
   "defaultSearchFallbackDescription": {
-    "message": "开启后，在常规搜索模式下未匹配到任何书签时，会在书签候选项下方显示使用浏览器默认搜索引擎搜索当前关键词的选项。"
+    "message": "开启后，在常规搜索模式下无论是否匹配到书签，都会在书签候选项下方显示使用浏览器默认搜索引擎搜索当前关键词的选项。"
   },
   "popupDefaultSearchSectionTitle": {
     "message": "网页搜索"

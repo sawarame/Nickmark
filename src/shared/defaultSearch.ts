@@ -4,12 +4,12 @@ import { PaletteItem, PopupSearchMode, TabDisposition } from './types';
 import { stripZeroWidthChars } from './url';
 
 /**
- * デフォルト検索エンジン用フォールバック候補アイテムの固定 ID
+ * デフォルト検索エンジン候補アイテムの固定 ID
  */
 export const DEFAULT_WEB_SEARCH_ITEM_ID = 'web-search:default';
 
 /**
- * フォールバック検索候補の表示条件判定に必要なコンテキストパラメータ
+ * デフォルト検索エンジン候補の表示条件判定に必要なコンテキストパラメータ
  */
 export interface DefaultSearchFallbackParams {
   /** 「デフォルトの検索エンジンで検索」設定が有効か */
@@ -20,15 +20,14 @@ export interface DefaultSearchFallbackParams {
   hasPendingBatchConfirm: boolean;
   /** 検索入力欄の現在値 */
   rawQuery: string;
-  /** ブックマーク候補（プリセット・フォルダ候補含む）の件数 */
-  bookmarkItemsCount: number;
 }
 
 /**
- * 現在の検索状態において、ブラウザのデフォルト検索エンジンで検索するフォールバック候補を表示すべきか判定します。
- * 設定 ON・通常検索モード・確認ダイアログ非表示・通常検索クエリ・ブックマーク候補 0 件のすべてを満たす場合のみ true を返します。
+ * 現在の検索状態において、ブラウザのデフォルト検索エンジンで検索する候補を表示すべきか判定します。
+ * 設定 ON・通常検索モード・確認ダイアログ非表示・通常検索クエリのすべてを満たす場合、
+ * ブックマーク候補や URL 直接オープン候補の有無にかかわらず true を返します。
  * @param params - 表示条件判定用の状態パラメータ
- * @returns フォールバック候補を表示すべき場合は true
+ * @returns デフォルト検索エンジン候補を表示すべき場合は true
  */
 export function shouldShowDefaultSearchFallback(
   params: DefaultSearchFallbackParams
@@ -36,7 +35,6 @@ export function shouldShowDefaultSearchFallback(
   if (!params.enabled) return false;
   if (params.searchMode !== 'all') return false;
   if (params.hasPendingBatchConfirm) return false;
-  if (params.bookmarkItemsCount > 0) return false;
   return isRegularSearchQuery(params.rawQuery);
 }
 

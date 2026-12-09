@@ -1,5 +1,5 @@
 /**
- * デフォルト検索エンジンによるフォールバック検索機能・ストレージ設定・多言語定義のユニットテスト
+ * デフォルト検索エンジン検索機能・ストレージ設定・多言語定義のユニットテスト
  */
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -216,17 +216,20 @@ after(() => {
 });
 
 describe('shouldShowDefaultSearchFallback', () => {
-  test('設定 ON・通常モード・通常クエリ・ブックマーク候補 0 件のとき true を返す', () => {
-    assert.equal(
-      defaultSearchMod.shouldShowDefaultSearchFallback({
-        enabled: true,
-        searchMode: 'all',
-        hasPendingBatchConfirm: false,
-        rawQuery: 'TypeScript 使い方',
-        bookmarkItemsCount: 0
-      }),
-      true
-    );
+  test('設定 ON・通常モード・通常クエリのときはブックマーク候補の有無にかかわらず true を返す', () => {
+    const queries = ['TypeScript 使い方', 'gh', 'g nickmark', 'example.com', 'https://example.com/'];
+    for (const rawQuery of queries) {
+      assert.equal(
+        defaultSearchMod.shouldShowDefaultSearchFallback({
+          enabled: true,
+          searchMode: 'all',
+          hasPendingBatchConfirm: false,
+          rawQuery
+        }),
+        true,
+        `query "${rawQuery}" では常に true を返すべき`
+      );
+    }
   });
 
   test('設定 OFF のときは false を返す', () => {
@@ -235,8 +238,7 @@ describe('shouldShowDefaultSearchFallback', () => {
         enabled: false,
         searchMode: 'all',
         hasPendingBatchConfirm: false,
-        rawQuery: 'hello',
-        bookmarkItemsCount: 0
+        rawQuery: 'hello'
       }),
       false
     );
@@ -249,8 +251,7 @@ describe('shouldShowDefaultSearchFallback', () => {
           enabled: true,
           searchMode: mode,
           hasPendingBatchConfirm: false,
-          rawQuery: 'hello',
-          bookmarkItemsCount: 0
+          rawQuery: 'hello'
         }),
         false
       );
@@ -263,41 +264,39 @@ describe('shouldShowDefaultSearchFallback', () => {
         enabled: true,
         searchMode: 'all',
         hasPendingBatchConfirm: true,
-        rawQuery: 'hello',
-        bookmarkItemsCount: 0
+        rawQuery: 'hello'
       }),
       false
     );
   });
 
-  test('ブックマーク候補が 1 件以上あるときは false を返す', () => {
-    assert.equal(
-      defaultSearchMod.shouldShowDefaultSearchFallback({
-        enabled: true,
-        searchMode: 'all',
-        hasPendingBatchConfirm: false,
-        rawQuery: 'hello',
-        bookmarkItemsCount: 1
-      }),
-      false
-    );
-  });
-
-  test('空文字・空白・コマンド・末尾スラッシュ・スラッシュのみは false を返す', () => {
-    const excludedQueries = ['', '   ', '\u200B  ', ':add', ';ls', 'work/', '/', '///'];
+  test('空文字・空白・コマンド・末尾スラッシュ（非 URL）・スラッシュのみは false を返す', () => {
+    const excludedQueries = ['', '   ', '\u200B  ', ':add', ';ls', 'work/', '/work/', '/', '///'];
     for (const rawQuery of excludedQueries) {
       assert.equal(
         defaultSearchMod.shouldShowDefaultSearchFallback({
           enabled: true,
           searchMode: 'all',
           hasPendingBatchConfirm: false,
-          rawQuery,
-          bookmarkItemsCount: 0
+          rawQuery
         }),
         false,
         `query "${rawQuery}" は除外されるべき`
       );
     }
+  });
+
+  test('Popup.vue の defaultSearchItems 算出がブックマーク件数による抑止を行わない', () => {
+    const popupSource = fs.readFileSync(path.join(repoRoot, 'src/Popup.vue'), 'utf8');
+    const match = popupSource.match(
+      /const defaultSearchItems = computed\([\s\S]*?\n\}\);/
+    );
+    assert.ok(match, 'defaultSearchItems の算出定義が存在すること');
+    assert.equal(
+      match[0].includes('bookmarkItemsCount'),
+      false,
+      'defaultSearchItems に bookmarkItemsCount による抑止条件が含まれないこと'
+    );
   });
 });
 

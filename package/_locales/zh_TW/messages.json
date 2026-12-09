@@ -772,10 +772,10 @@
     "message": "預設搜尋引擎"
   },
   "defaultSearchFallbackLabel": {
-    "message": "未符合書籤時使用預設搜尋引擎搜尋"
+    "message": "一般搜尋時顯示預設搜尋引擎搜尋選項"
   },
   "defaultSearchFallbackDescription": {
-    "message": "啟用後，在一般搜尋模式下未符合任何書籤時，會在書籤候選項下方顯示使用瀏覽器預設搜尋引擎搜尋目前關鍵字的選項。"
+    "message": "啟用後，在一般搜尋模式下無論是否符合書籤，都會在書籤候選項下方顯示使用瀏覽器預設搜尋引擎搜尋目前關鍵字的選項。"
   },
   "popupDefaultSearchSectionTitle": {
     "message": "網頁搜尋"
