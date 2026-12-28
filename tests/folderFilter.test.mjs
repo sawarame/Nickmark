@@ -317,7 +317,7 @@ describe('resolveFolderSelectionOnBlur', () => {
   });
 });
 
-describe('多言語リソース整合性', () => {
+describe('多言語リソースおよび List.vue 統合整合性', () => {
   test('全 5 言語の messages.json に folderFilterEmptyMessage が定義されている', () => {
     const locales = ['ja', 'en', 'zh_CN', 'zh_TW', 'ko'];
     for (const locale of locales) {
@@ -333,5 +333,23 @@ describe('多言語リソース整合性', () => {
         `${locale} の folderFilterEmptyMessage が空です`
       );
     }
+  });
+
+  test('List.vue のフォルダコンボボックスは入力欄表示に optionLabel="inputText" を使用し、候補表示には label スロットを使用する', () => {
+    const listVuePath = path.join(repoRoot, 'src', 'List.vue');
+    const source = fs.readFileSync(listVuePath, 'utf8');
+    const folderFilterBlockMatch = source.match(
+      /<AutoComplete[\s\S]*?inputId="folder-filter"[\s\S]*?<\/AutoComplete>/
+    );
+    assert.ok(folderFilterBlockMatch, 'List.vue に inputId="folder-filter" の AutoComplete が見つかりません');
+    const block = folderFilterBlockMatch[0];
+    assert.ok(
+      block.includes('optionLabel="inputText"'),
+      '候補選択時にフォルダ名のみを表示するため optionLabel="inputText" を指定してください'
+    );
+    assert.ok(
+      block.includes('slotProps.option.label'),
+      'ドロップダウン候補一覧には slotProps.option.label を表示してください'
+    );
   });
 });

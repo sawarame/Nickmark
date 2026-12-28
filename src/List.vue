@@ -131,7 +131,7 @@
                 inputId="folder-filter"
                 :modelValue="folderComboboxValue"
                 :suggestions="folderSuggestions"
-                optionLabel="label"
+                optionLabel="inputText"
                 dataKey="value"
                 dropdown
                 dropdownMode="blank"
@@ -152,6 +152,7 @@
                     }
                   },
                   option: (options) => ({
+                    'aria-label': options.context.option?.label,
                     class: {
                       'p-autocomplete-option-selected': options.context.option?.value === selectedFolder
                     },
@@ -985,7 +986,7 @@ const isJsonValid = computed((): boolean => {
 
 // フォルダ絞り込み・管理状態
 const selectedFolder = ref<string>(ALL_FOLDERS_VALUE);
-const folderComboboxValue = ref<string>('');
+const folderComboboxValue = ref<string | FolderFilterOption>('');
 const folderSuggestions = ref<FolderFilterOption[]>([]);
 const shouldPreserveFocusSelectionOnMouseUp = ref(false);
 const showRenameDialog = ref(false);
@@ -1249,12 +1250,28 @@ watch(folderOptions, nextOptions => {
 });
 
 /**
- * フォルダコンボボックスのモデル更新を文字列値へ正規化して反映します。
+ * フォルダコンボボックスのモデル更新を反映します。
+ * 候補オブジェクトが選択された場合は、`AutoComplete` 内部状態（`d_value`）と確実に同期させるため
+ * いったん値を受け取った直後の `nextTick` で入力欄用の純粋な文字列へ正規化します。
  * @param value - AutoComplete から渡される更新値
  * @returns なし
  */
 const handleFolderComboboxModelUpdate = (value: unknown): void => {
-  folderComboboxValue.value = extractFolderComboboxQuery(value);
+  if (typeof value === 'string') {
+    folderComboboxValue.value = value;
+    return;
+  }
+  if (value && typeof value === 'object' && 'inputText' in value) {
+    const option = value as FolderFilterOption;
+    folderComboboxValue.value = option;
+    void nextTick(() => {
+      if (folderComboboxValue.value === option) {
+        folderComboboxValue.value = option.inputText;
+      }
+    });
+    return;
+  }
+  folderComboboxValue.value = '';
 };
 
 /**
@@ -1273,13 +1290,21 @@ const searchFolderOptions = (event: AutoCompleteCompleteEvent): void => {
 
 /**
  * 候補リストからフォルダ選択肢が選択された際に絞り込み状態を確定します。
+ * PrimeVue 側の内部状態（`d_value`）がオブジェクトのまま残らないよう、`nextTick` 後に文字列へ正規化します。
  * @param event - AutoComplete の項目選択イベント
  * @returns なし
  */
 const handleFolderItemSelect = (event: AutoCompleteOptionSelectEvent): void => {
   const option = event.value as FolderFilterOption | undefined;
   if (!option || typeof option.value !== 'string') return;
-  applySelectedFolder(option.value, true);
+  const prev = selectedFolder.value;
+  selectedFolder.value = option.value;
+  if (prev !== option.value) {
+    tableFirst.value = 0;
+  }
+  void nextTick(() => {
+    syncFolderComboboxInput();
+  });
 };
 
 /**
@@ -1357,7 +1382,7 @@ const handleFolderComboboxKeydownCapture = (event: KeyboardEvent): void => {
       target instanceof HTMLInputElement && Boolean(target.getAttribute('aria-activedescendant'));
     if (!hasFocusedOption) {
       const resolved = resolveFolderSelectionOnBlur(
-        folderComboboxValue.value,
+        extractFolderComboboxQuery(folderComboboxValue.value),
         folderOptions.value,
         selectedFolder.value
       );
@@ -1373,7 +1398,7 @@ const handleFolderComboboxKeydownCapture = (event: KeyboardEvent): void => {
 const handleFolderComboboxBlur = (): void => {
   shouldPreserveFocusSelectionOnMouseUp.value = false;
   const resolved = resolveFolderSelectionOnBlur(
-    folderComboboxValue.value,
+    extractFolderComboboxQuery(folderComboboxValue.value),
     folderOptions.value,
     selectedFolder.value
   );
