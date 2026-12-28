@@ -808,5 +808,8 @@
   },
   "popupOpeningPage": {
     "message": "正在打开页面..."
+  },
+  "folderFilterEmptyMessage": {
+    "message": "未找到匹配的文件夹。"
   }
 }

@@ -808,5 +808,8 @@
   },
   "popupOpeningPage": {
     "message": "페이지를 여는 중..."
+  },
+  "folderFilterEmptyMessage": {
+    "message": "일치하는 폴더를 찾을 수 없습니다."
   }
 }

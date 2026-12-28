@@ -127,15 +127,48 @@
                 <i class="pi pi-folder" style="margin-right: 0.25rem;"></i>
                 {{ t('folderFilterLabel') || 'Folder' }}:
               </label>
-              <Select
-                id="folder-filter"
-                v-model="selectedFolder"
-                :options="folderOptions"
+              <AutoComplete
+                inputId="folder-filter"
+                :modelValue="folderComboboxValue"
+                :suggestions="folderSuggestions"
                 optionLabel="label"
-                optionValue="value"
+                dataKey="value"
+                dropdown
+                dropdownMode="blank"
+                completeOnFocus
+                showClear
+                :delay="0"
+                :placeholder="t('allFoldersOption') || 'すべてのフォルダ'"
+                :emptySearchMessage="t('folderFilterEmptyMessage') || '一致するフォルダが見つかりませんでした。'"
                 class="folder-select"
-                @change="tableFirst = 0"
-              />
+                inputClass="folder-select-input"
+                :pt="{
+                  pcInputText: {
+                    root: {
+                      onKeydownCapture: handleFolderComboboxKeydownCapture,
+                      onMouseup: handleFolderComboboxMouseUp,
+                      onCompositionstart: handleNicknameCompositionStart,
+                      onCompositionend: handleFolderComboboxCompositionEnd
+                    }
+                  },
+                  option: (options) => ({
+                    class: {
+                      'p-autocomplete-option-selected': options.context.option?.value === selectedFolder
+                    },
+                    onMousedown: (e: MouseEvent) => e.preventDefault()
+                  })
+                }"
+                @update:modelValue="handleFolderComboboxModelUpdate"
+                @complete="searchFolderOptions"
+                @item-select="handleFolderItemSelect"
+                @clear="handleFolderComboboxClear"
+                @focus="handleFolderComboboxFocus"
+                @blur="handleFolderComboboxBlur"
+              >
+                <template #option="slotProps">
+                  <span>{{ slotProps.option.label }}</span>
+                </template>
+              </AutoComplete>
             </div>
             <div class="sort-select-group">
               <label for="bookmark-sort" class="sort-filter-label">
@@ -658,14 +691,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted, computed, nextTick } from 'vue';
+import { ref, reactive, watch, onMounted, onUnmounted, computed, nextTick } from 'vue';
 import { useToast } from 'primevue/usetoast';
 import { useConfirm } from 'primevue/useconfirm';
 
 import JsonEditor from 'vue3-ts-jsoneditor';
 import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
-import AutoComplete, { AutoCompleteCompleteEvent } from 'primevue/autocomplete';
+import AutoComplete, {
+  AutoCompleteCompleteEvent,
+  AutoCompleteOptionSelectEvent
+} from 'primevue/autocomplete';
 import Button from 'primevue/button';
 import DataTable, { DataTableSortEvent } from 'primevue/datatable';
 import Column from 'primevue/column';
@@ -711,6 +747,17 @@ import {
   parseValidListSortOption,
   sortBookmarkRows
 } from './shared/listSort';
+import {
+  ALL_FOLDERS_VALUE,
+  ROOT_FOLDER_VALUE,
+  FolderFilterOption,
+  buildFolderFilterOptions,
+  extractFolderComboboxQuery,
+  filterFolderOptions,
+  getFolderInputText,
+  resolveFolderSelectionOnBlur,
+  shouldShowAllFolderOptionsOnComplete
+} from './shared/folderFilter';
 import {
   createBookmarkEntry,
   deleteFolder,
@@ -937,7 +984,10 @@ const isJsonValid = computed((): boolean => {
 });
 
 // フォルダ絞り込み・管理状態
-const selectedFolder = ref<string>('__ALL__');
+const selectedFolder = ref<string>(ALL_FOLDERS_VALUE);
+const folderComboboxValue = ref<string>('');
+const folderSuggestions = ref<FolderFilterOption[]>([]);
+const shouldPreserveFocusSelectionOnMouseUp = ref(false);
 const showRenameDialog = ref(false);
 const newFolderName = ref('');
 
@@ -1123,7 +1173,7 @@ const sortOptions = computed((): Array<{ label: string; value: ListSortOption }>
  * @returns フォルダ選択中の場合は true
  */
 const isSpecificFolderSelected = computed((): boolean => {
-  return selectedFolder.value !== '__ALL__' && selectedFolder.value !== '__ROOT__';
+  return selectedFolder.value !== ALL_FOLDERS_VALUE && selectedFolder.value !== ROOT_FOLDER_VALUE;
 });
 
 /**
@@ -1144,27 +1194,191 @@ const flatBookmarks = computed((): FlatBookmarkRow[] => {
 });
 
 /**
- * フォルダ絞り込み用 Select の選択肢配列を算出します。
+ * フォルダ絞り込みコンボボックス用の全選択肢配列を算出します。
  * @returns 選択肢オブジェクトの配列
  */
-const folderOptions = computed(() => {
+const folderOptions = computed((): FolderFilterOption[] => {
   void i18nVersion.value;
-  const folders = extractFolders(bookmarksData.value);
-  const options = [
-    { label: t('allFoldersOption') || 'すべてのフォルダ', value: '__ALL__' },
-    { label: t('rootFolderOption') || '未分類（ルート）', value: '__ROOT__' }
-  ];
+  return buildFolderFilterOptions(extractFolders(bookmarksData.value), {
+    allLabel: t('allFoldersOption') || 'すべてのフォルダ',
+    rootLabel: t('rootFolderOption') || '未分類（ルート）'
+  });
+});
 
-  const sortedFolders = Array.from(folders.values()).sort((a, b) => a.path.localeCompare(b.path));
-  for (const f of sortedFolders) {
-    options.push({
-      label: `📁 ${f.path} (${f.openableUrlCount})`,
-      value: f.path
-    });
+/**
+ * 現在の `selectedFolder` に合わせてコンボボックス入力欄の表示テキストを同期します。
+ * @returns なし
+ */
+const syncFolderComboboxInput = (): void => {
+  folderComboboxValue.value = getFolderInputText(
+    selectedFolder.value,
+    folderOptions.value,
+    t('rootFolderOption') || '未分類（ルート）'
+  );
+};
+
+/**
+ * フォルダ選択状態を更新し、コンボボックス入力欄およびページネーションを同期します。
+ * @param nextFolderValue - 適用するフォルダ選択値
+ * @param resetPage - 選択が変更された場合に 1 ページ目へリセットするか
+ * @returns なし
+ */
+const applySelectedFolder = (nextFolderValue: string, resetPage: boolean = true): void => {
+  const prev = selectedFolder.value;
+  selectedFolder.value = nextFolderValue;
+  syncFolderComboboxInput();
+  if (resetPage && prev !== nextFolderValue) {
+    tableFirst.value = 0;
+  }
+};
+
+// 言語切替時に「未分類（ルート）」などの入力欄表示ラベルを即時同期する
+watch(i18nVersion, () => {
+  syncFolderComboboxInput();
+});
+
+// データ再読み込み・削除等で選択中フォルダが存在しなくなった場合は「すべてのフォルダ」へ戻す
+watch(folderOptions, nextOptions => {
+  if (
+    selectedFolder.value !== ALL_FOLDERS_VALUE &&
+    selectedFolder.value !== ROOT_FOLDER_VALUE &&
+    !nextOptions.some(option => option.value === selectedFolder.value)
+  ) {
+    applySelectedFolder(ALL_FOLDERS_VALUE, true);
+  }
+});
+
+/**
+ * フォルダコンボボックスのモデル更新を文字列値へ正規化して反映します。
+ * @param value - AutoComplete から渡される更新値
+ * @returns なし
+ */
+const handleFolderComboboxModelUpdate = (value: unknown): void => {
+  folderComboboxValue.value = extractFolderComboboxQuery(value);
+};
+
+/**
+ * フォルダコンボボックスの補完イベントを処理し、表示候補を算出します。
+ * フォーカス展開時および空クエリ（▼ボタンクリック等）時は全候補一覧を表示します。
+ * @param event - AutoComplete の補完イベント
+ * @returns なし
+ */
+const searchFolderOptions = (event: AutoCompleteCompleteEvent): void => {
+  if (shouldShowAllFolderOptionsOnComplete(event.originalEvent, event.query)) {
+    folderSuggestions.value = [...folderOptions.value];
+    return;
+  }
+  folderSuggestions.value = filterFolderOptions(folderOptions.value, event.query);
+};
+
+/**
+ * 候補リストからフォルダ選択肢が選択された際に絞り込み状態を確定します。
+ * @param event - AutoComplete の項目選択イベント
+ * @returns なし
+ */
+const handleFolderItemSelect = (event: AutoCompleteOptionSelectEvent): void => {
+  const option = event.value as FolderFilterOption | undefined;
+  if (!option || typeof option.value !== 'string') return;
+  applySelectedFolder(option.value, true);
+};
+
+/**
+ * フォルダコンボボックスのクリア操作（×ボタンまたは全消し）時に「すべてのフォルダ」へ戻します。
+ * @returns なし
+ */
+const handleFolderComboboxClear = (): void => {
+  applySelectedFolder(ALL_FOLDERS_VALUE, true);
+};
+
+/**
+ * フォルダコンボボックスへフォーカスした際、既存テキストがあれば自動全選択して入力しやすくします。
+ * @param event - フォーカスイベント
+ * @returns なし
+ */
+const handleFolderComboboxFocus = (event: FocusEvent): void => {
+  const target = event.target;
+  if (target instanceof HTMLInputElement && target.value.length > 0) {
+    target.select();
+    shouldPreserveFocusSelectionOnMouseUp.value = true;
+  }
+};
+
+/**
+ * マウスクリックによるフォーカス直後の mouseup で自動全選択が解除されるのを防ぎます。
+ * @param event - マウスイベント
+ * @returns なし
+ */
+const handleFolderComboboxMouseUp = (event: MouseEvent): void => {
+  if (shouldPreserveFocusSelectionOnMouseUp.value) {
+    shouldPreserveFocusSelectionOnMouseUp.value = false;
+    event.preventDefault();
+  }
+};
+
+/**
+ * フォルダコンボボックスの IME 変換確定時に変換中状態を解除します。
+ * @param event - CompositionEvent
+ * @returns なし
+ */
+const handleFolderComboboxCompositionEnd = (event: CompositionEvent): void => {
+  if (event.target) {
+    composingInputElements.delete(event.target);
+  }
+};
+
+/**
+ * フォルダコンボボックスのキーボードイベントをキャプチャし、IME 変換中の誤確定抑止および
+ * Enter / Escape の補助操作を処理します。
+ * @param event - キーボードイベント
+ * @returns なし
+ */
+const handleFolderComboboxKeydownCapture = (event: KeyboardEvent): void => {
+  shouldPreserveFocusSelectionOnMouseUp.value = false;
+  const isImeComposing =
+    event.isComposing ||
+    event.keyCode === 229 ||
+    (!!event.target && composingInputElements.has(event.target));
+
+  if (isImeComposing && (event.key === 'Enter' || event.key === 'Escape')) {
+    event.stopPropagation();
+    return;
   }
 
-  return options;
-});
+  if (event.key === 'Escape') {
+    void nextTick(() => {
+      syncFolderComboboxInput();
+    });
+    return;
+  }
+
+  if (event.key === 'Enter') {
+    const target = event.target;
+    const hasFocusedOption =
+      target instanceof HTMLInputElement && Boolean(target.getAttribute('aria-activedescendant'));
+    if (!hasFocusedOption) {
+      const resolved = resolveFolderSelectionOnBlur(
+        folderComboboxValue.value,
+        folderOptions.value,
+        selectedFolder.value
+      );
+      applySelectedFolder(resolved, true);
+    }
+  }
+};
+
+/**
+ * フォルダコンボボックスからフォーカスが外れた際に、空欄リセット・完全一致確定・未一致復元を行います。
+ * @returns なし
+ */
+const handleFolderComboboxBlur = (): void => {
+  shouldPreserveFocusSelectionOnMouseUp.value = false;
+  const resolved = resolveFolderSelectionOnBlur(
+    folderComboboxValue.value,
+    folderOptions.value,
+    selectedFolder.value
+  );
+  applySelectedFolder(resolved, true);
+};
 
 /**
  * 選択中フォルダおよび列別フィルター（ニックネーム・タイトル・URL）に応じてテーブルに表示するブックマーク行を絞り込みます。
@@ -1172,9 +1386,9 @@ const folderOptions = computed(() => {
  */
 const filteredBookmarks = computed((): FlatBookmarkRow[] => {
   let folderFiltered: FlatBookmarkRow[];
-  if (selectedFolder.value === '__ALL__') {
+  if (selectedFolder.value === ALL_FOLDERS_VALUE) {
     folderFiltered = flatBookmarks.value;
-  } else if (selectedFolder.value === '__ROOT__') {
+  } else if (selectedFolder.value === ROOT_FOLDER_VALUE) {
     folderFiltered = flatBookmarks.value.filter(
       item => !normalizeNicknamePath(item.nickname).includes('/')
     );
@@ -1349,7 +1563,7 @@ const executeRenameFolder = async (): Promise<void> => {
   const res = await renameFolder(oldPath, newPath);
   if (res.success) {
     await loadBookmarks();
-    selectedFolder.value = newPath;
+    applySelectedFolder(newPath, false);
     showRenameDialog.value = false;
     toast.add({
       severity: 'success',
@@ -1397,7 +1611,7 @@ const confirmDeleteSelectedFolder = (): void => {
       const res = await deleteFolder(folderPath);
       if (res.success) {
         await loadBookmarks();
-        selectedFolder.value = '__ALL__';
+        applySelectedFolder(ALL_FOLDERS_VALUE, true);
         toast.add({
           severity: 'info',
           summary: 'Deleted',
@@ -1840,11 +2054,11 @@ const executeImport = async (): Promise<void> => {
 
     // 上書き等により選択中フォルダが消滅した場合は全体表示へ戻す
     if (
-      selectedFolder.value !== '__ALL__' &&
-      selectedFolder.value !== '__ROOT__' &&
+      selectedFolder.value !== ALL_FOLDERS_VALUE &&
+      selectedFolder.value !== ROOT_FOLDER_VALUE &&
       !extractFolders(bookmarksData.value).has(selectedFolder.value)
     ) {
-      selectedFolder.value = '__ALL__';
+      applySelectedFolder(ALL_FOLDERS_VALUE, false);
     }
     tableFirst.value = 0;
 
@@ -2606,7 +2820,12 @@ body {
 }
 
 .folder-select {
-  min-width: 220px;
+  min-width: 260px;
+}
+
+.folder-select :deep(.folder-select-input) {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .sort-select {

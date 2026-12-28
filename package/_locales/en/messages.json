@@ -808,5 +808,8 @@
   },
   "popupOpeningPage": {
     "message": "Opening page..."
+  },
+  "folderFilterEmptyMessage": {
+    "message": "No matching folders found."
   }
 }

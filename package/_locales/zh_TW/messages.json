@@ -808,5 +808,8 @@
   },
   "popupOpeningPage": {
     "message": "正在開啟頁面..."
+  },
+  "folderFilterEmptyMessage": {
+    "message": "找不到符合的資料夾。"
   }
 }
