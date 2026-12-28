@@ -808,5 +808,8 @@
   },
   "popupOpeningPage": {
     "message": "ページを開いています..."
+  },
+  "folderFilterEmptyMessage": {
+    "message": "一致するフォルダが見つかりませんでした。"
   }
 }
